@@ -1,6 +1,7 @@
 export type {
   ResolvedSkill,
   RetrievalContext,
+  SkillAction,
   SkillBackend,
   WorkspaceType,
 } from "./skill-types";

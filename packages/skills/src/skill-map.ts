@@ -1,6 +1,4 @@
-import type { AIAction } from "@ai-coding/shared";
-
-import type { WorkspaceType } from "./skill-types";
+import type { SkillAction, WorkspaceType } from "./skill-types";
 
 /**
  * Maps each AI action to the "what to do" skills — general method instructions.
@@ -9,11 +7,10 @@ import type { WorkspaceType } from "./skill-types";
  * Ordering within each array is significant: skills appear in the merged output
  * in the order listed here, before any workspace skills are appended.
  *
- * When new AIAction values are added (e.g. "test", "review", "document"),
- * add the corresponding entries here alongside updates to actionToRole() in
- * ai-system/core/model-router/action-to-role.ts.
+ * Keys cover every `SkillAction`: the pipeline-wide action values plus the
+ * skills-only actions "test", "review", and "document".
  */
-export const ACTION_SKILLS: Readonly<Record<AIAction, readonly string[]>> = {
+export const ACTION_SKILLS: Readonly<Record<SkillAction, readonly string[]>> = {
   edit: ["programmer"],
   refactor: ["programmer"],
   debug: ["debugger"],
@@ -23,6 +20,9 @@ export const ACTION_SKILLS: Readonly<Record<AIAction, readonly string[]>> = {
   explain: ["analyst"],
   chat: [],
   task: ["programmer"],
+  test: ["tester"],
+  review: ["reviewer"],
+  document: ["documenter"],
 };
 
 /**
@@ -36,6 +36,13 @@ export const WORKSPACE_SKILLS: Readonly<Record<WorkspaceType, readonly string[]>
   rust: ["rust"],
   cpp: ["cpp"],
   typescript: ["typescript"],
+  python: ["python"],
+  go: ["go"],
+  haskell: ["haskell"],
+  julia: ["julia"],
+  ruby: ["ruby"],
+  rails: ["ruby", "rails"],
+  latex: ["latex", "bibliography", "academic-writing"],
   unknown: [],
 };
 
@@ -50,14 +57,21 @@ export const WORKSPACE_SKILLS: Readonly<Record<WorkspaceType, readonly string[]>
  * top of the general method, so the LLM reads general instructions first and
  * domain constraints last.
  *
+ * Unmapped keys (e.g. an unvalidated CLI argument or an inherited property
+ * name such as "toString") resolve to no skills instead of throwing.
+ *
  * @param action        - The AI action being performed.
  * @param workspaceType - The detected workspace project type.
  * @returns Ordered list of skill names to resolve, with no duplicates guaranteed
  *          by the static maps (action and workspace skills are disjoint sets).
  */
 export function resolveSkillNames(
-  action: AIAction,
+  action: SkillAction,
   workspaceType: WorkspaceType,
 ): readonly string[] {
-  return [...ACTION_SKILLS[action], ...WORKSPACE_SKILLS[workspaceType]];
+  const actionSkills = Object.hasOwn(ACTION_SKILLS, action) ? ACTION_SKILLS[action] : [];
+  const workspaceSkills = Object.hasOwn(WORKSPACE_SKILLS, workspaceType)
+    ? WORKSPACE_SKILLS[workspaceType]
+    : [];
+  return [...actionSkills, ...workspaceSkills];
 }

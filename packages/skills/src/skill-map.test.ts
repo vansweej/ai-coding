@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { ACTION_SKILLS, WORKSPACE_SKILLS, resolveSkillNames } from "./skill-map";
+import type { SkillAction, WorkspaceType } from "./skill-types";
 
 describe("ACTION_SKILLS", () => {
   it("maps edit to programmer", () => {
@@ -34,6 +35,18 @@ describe("ACTION_SKILLS", () => {
   it("maps task to programmer", () => {
     expect(ACTION_SKILLS.task).toEqual(["programmer"]);
   });
+
+  it("maps test to tester", () => {
+    expect(ACTION_SKILLS.test).toEqual(["tester"]);
+  });
+
+  it("maps review to reviewer", () => {
+    expect(ACTION_SKILLS.review).toEqual(["reviewer"]);
+  });
+
+  it("maps document to documenter", () => {
+    expect(ACTION_SKILLS.document).toEqual(["documenter"]);
+  });
 });
 
 describe("WORKSPACE_SKILLS", () => {
@@ -51,6 +64,22 @@ describe("WORKSPACE_SKILLS", () => {
 
   it("maps unknown to empty array", () => {
     expect(WORKSPACE_SKILLS.unknown).toEqual([]);
+  });
+
+  it("maps latex to latex, bibliography and academic-writing", () => {
+    expect(WORKSPACE_SKILLS.latex).toEqual(["latex", "bibliography", "academic-writing"]);
+  });
+
+  it("maps rails to ruby then rails", () => {
+    expect(WORKSPACE_SKILLS.rails).toEqual(["ruby", "rails"]);
+  });
+
+  it("maps each single-language workspace to its own skill", () => {
+    expect(WORKSPACE_SKILLS.python).toEqual(["python"]);
+    expect(WORKSPACE_SKILLS.go).toEqual(["go"]);
+    expect(WORKSPACE_SKILLS.haskell).toEqual(["haskell"]);
+    expect(WORKSPACE_SKILLS.julia).toEqual(["julia"]);
+    expect(WORKSPACE_SKILLS.ruby).toEqual(["ruby"]);
   });
 });
 
@@ -102,5 +131,25 @@ describe("resolveSkillNames", () => {
 
   it("returns action skill for task in rust", () => {
     expect(resolveSkillNames("task", "rust")).toEqual(["programmer", "rust"]);
+  });
+
+  it("returns tester + workspace skill for test in typescript", () => {
+    expect(resolveSkillNames("test", "typescript")).toEqual(["tester", "typescript"]);
+  });
+
+  it("returns reviewer for review in unknown", () => {
+    expect(resolveSkillNames("review", "unknown")).toEqual(["reviewer"]);
+  });
+
+  it("returns empty action skills for an unmapped action instead of throwing", () => {
+    expect(resolveSkillNames("bogus" as SkillAction, "rust")).toEqual(["rust"]);
+  });
+
+  it("ignores inherited property names used as an action", () => {
+    expect(resolveSkillNames("toString" as SkillAction, "rust")).toEqual(["rust"]);
+  });
+
+  it("returns empty workspace skills for an unmapped workspace type", () => {
+    expect(resolveSkillNames("plan", "bogus" as WorkspaceType)).toEqual(["architect"]);
   });
 });

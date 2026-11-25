@@ -7,17 +7,18 @@
  * Options:
  *   <action>         Required. One of: plan, edit, debug, explore, test, review, document, chat
  *   --query <text>   Optional task description for richer semantic retrieval.
- *   --workspace <p>  Optional workspace path for project-type detection.
+ *   --workspace <p>  Optional workspace path for project-type detection only
+ *                    (skills are always read from the default skill root).
  *
  * Outputs the merged skill content to stdout.
  * Used by the .opencode/tools/skill-retrieval.ts OpenCode tool.
  */
 
-import type { AIAction } from "@ai-coding/shared";
 /* v8 ignore start */
 import { createBestBackend } from "../backends/create-backend";
 import { mergeSkills } from "../merge-skills";
 import { resolveSkill } from "../resolve-skill";
+import type { SkillAction } from "../skill-types";
 
 const args = process.argv.slice(2);
 
@@ -26,7 +27,7 @@ function option(name: string): string | undefined {
   return idx !== -1 ? args[idx + 1] : undefined;
 }
 
-const action = args.find((a) => !a.startsWith("--")) as AIAction | undefined;
+const action = args.find((a) => !a.startsWith("--")) as SkillAction | undefined;
 const query = option("--query");
 const workspace = option("--workspace");
 
@@ -38,7 +39,9 @@ if (!action) {
   process.exit(1);
 }
 
-const backend = await createBestBackend({ skillRoot: workspace });
+// The workspace is only used for project-type detection; skills always load
+// from the default skill root (~/.config/opencode/skills).
+const backend = await createBestBackend();
 const skills = await resolveSkill({ action, workspace, query }, backend);
 const merged = mergeSkills(skills);
 

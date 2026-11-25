@@ -22,7 +22,7 @@ const DEFAULT_SKILL_ROOT = join(homedir(), ".config", "opencode", "skills");
  * ```
  *
  * Resolution strategy:
- *   1. Detect workspace type from marker files (Cargo.toml, CMakeLists.txt, package.json)
+ *   1. Detect workspace type from root marker files (see `detectWorkspaceType`)
  *   2. Resolve ordered skill names via the static maps (action skills + workspace skills)
  *   3. Read each skill file; skip silently if a file does not exist
  *   4. Return ResolvedSkill[] in resolution order (action skills first, workspace last)

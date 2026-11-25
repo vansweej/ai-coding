@@ -66,4 +66,81 @@ describe("detectWorkspaceType", () => {
   it("returns 'unknown' for a non-existent directory", async () => {
     expect(await detectWorkspaceType("/tmp/opencode/does-not-exist-xyz")).toBe("unknown");
   });
+
+  it("returns 'go' when go.mod exists", async () => {
+    makeFile(join(TMP_DIR, "go.mod"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("go");
+  });
+
+  it("returns 'haskell' when stack.yaml exists", async () => {
+    makeFile(join(TMP_DIR, "stack.yaml"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("haskell");
+  });
+
+  it("returns 'haskell' when a root *.cabal file exists", async () => {
+    makeFile(join(TMP_DIR, "demo.cabal"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("haskell");
+  });
+
+  it("returns 'julia' when Project.toml exists", async () => {
+    makeFile(join(TMP_DIR, "Project.toml"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("julia");
+  });
+
+  it("returns 'ruby' when Gemfile exists", async () => {
+    makeFile(join(TMP_DIR, "Gemfile"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("ruby");
+  });
+
+  it("prefers 'rails' over 'ruby' and 'typescript' for a Rails app", async () => {
+    makeDir(join(TMP_DIR, "config"));
+    makeFile(join(TMP_DIR, "config", "application.rb"));
+    makeFile(join(TMP_DIR, "Gemfile"));
+    makeFile(join(TMP_DIR, "package.json"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("rails");
+  });
+
+  it("returns 'python' when requirements.txt exists", async () => {
+    makeFile(join(TMP_DIR, "requirements.txt"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("python");
+  });
+
+  it("prefers 'python' over 'typescript' when both markers exist", async () => {
+    makeFile(join(TMP_DIR, "pyproject.toml"));
+    makeFile(join(TMP_DIR, "package.json"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("python");
+  });
+
+  it("returns 'latex' when a root *.tex file exists", async () => {
+    makeFile(join(TMP_DIR, "main.tex"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("latex");
+  });
+
+  it("returns 'latex' when .latexmkrc exists", async () => {
+    makeFile(join(TMP_DIR, ".latexmkrc"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("latex");
+  });
+
+  it("prefers 'latex' over 'typescript' when both markers exist", async () => {
+    makeFile(join(TMP_DIR, "paper.tex"));
+    makeFile(join(TMP_DIR, "package.json"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("latex");
+  });
+
+  it("prefers 'rust' over 'latex' when both markers exist", async () => {
+    makeFile(join(TMP_DIR, "Cargo.toml"));
+    makeFile(join(TMP_DIR, "paper.tex"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("rust");
+  });
+
+  it("ignores *.tex files below the workspace root", async () => {
+    makeDir(join(TMP_DIR, "docs"));
+    makeFile(join(TMP_DIR, "docs", "paper.tex"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("unknown");
+  });
+
+  it("does not match a file whose name only contains the extension", async () => {
+    makeFile(join(TMP_DIR, "paper.tex.bak"));
+    expect(await detectWorkspaceType(TMP_DIR)).toBe("unknown");
+  });
 });
