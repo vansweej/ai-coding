@@ -1,12 +1,20 @@
 import type { AIAction } from "@ai-coding/shared";
 
 /**
+ * Action accepted by skill retrieval.
+ * A superset of the pipeline-wide `AIAction` that adds the skills-only actions
+ * used by the tester, reviewer, and documenter agents. Kept local to the
+ * skills package so `AIAction` does not widen across the pipeline.
+ */
+export type SkillAction = AIAction | "test" | "review" | "document";
+
+/**
  * Narrow context passed to skill resolution.
  * Deliberately minimal — evolved only when consumers need more.
  */
 export interface RetrievalContext {
   /** The AI action being performed — primary routing signal for action skills. */
-  readonly action: AIAction;
+  readonly action: SkillAction;
   /**
    * Absolute path to the workspace directory.
    * Used to detect project type (Rust, C++, TypeScript) for domain skill selection.

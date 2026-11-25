@@ -161,6 +161,9 @@ before "and specifically in Rust, do it this way."
 | `explore` | `explorer` | Codebase navigation task |
 | `explain` | `analyst` | Analysis and explanation task |
 | `task` | `programmer` | General coding task |
+| `test` | `tester` | Skills-only action (`SkillAction`), used by the tester agent |
+| `review` | `reviewer` | Skills-only action (`SkillAction`), used by the reviewer agent |
+| `document` | `documenter` | Skills-only action (`SkillAction`), used by documentation work |
 | `chat` | _(none)_ | Conversational — no skill needed |
 
 ### Workspace Type → Additional Skills
@@ -494,9 +497,12 @@ const result = await indexSkills(embedder, store);
 ## Types
 
 ```typescript
+/** Action accepted by skill retrieval: AIAction plus skills-only actions. */
+type SkillAction = AIAction | "test" | "review" | "document";
+
 /** Narrow context for skill retrieval. */
 interface RetrievalContext {
-  readonly action: AIAction;
+  readonly action: SkillAction;
   readonly workspace?: string; // used for workspace type detection
   readonly query?: string;     // user's request text — enriches vector retrieval
 }
