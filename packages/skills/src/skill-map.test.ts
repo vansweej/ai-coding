@@ -65,6 +65,22 @@ describe("WORKSPACE_SKILLS", () => {
   it("maps unknown to empty array", () => {
     expect(WORKSPACE_SKILLS.unknown).toEqual([]);
   });
+
+  it("maps latex to latex, bibliography and academic-writing", () => {
+    expect(WORKSPACE_SKILLS.latex).toEqual(["latex", "bibliography", "academic-writing"]);
+  });
+
+  it("maps rails to ruby then rails", () => {
+    expect(WORKSPACE_SKILLS.rails).toEqual(["ruby", "rails"]);
+  });
+
+  it("maps each single-language workspace to its own skill", () => {
+    expect(WORKSPACE_SKILLS.python).toEqual(["python"]);
+    expect(WORKSPACE_SKILLS.go).toEqual(["go"]);
+    expect(WORKSPACE_SKILLS.haskell).toEqual(["haskell"]);
+    expect(WORKSPACE_SKILLS.julia).toEqual(["julia"]);
+    expect(WORKSPACE_SKILLS.ruby).toEqual(["ruby"]);
+  });
 });
 
 describe("resolveSkillNames", () => {

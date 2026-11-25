@@ -17,7 +17,7 @@ export interface RetrievalContext {
   readonly action: SkillAction;
   /**
    * Absolute path to the workspace directory.
-   * Used to detect project type (Rust, C++, TypeScript) for domain skill selection.
+   * Used to detect project type (e.g. Rust, Python, LaTeX) for domain skill selection.
    * When omitted, workspace-type detection returns "unknown".
    */
   readonly workspace?: string;
@@ -57,6 +57,17 @@ export interface SkillBackend {
 
 /**
  * Detected workspace project type, derived from filesystem marker files.
- * Used to select domain-specific skills (rust, cpp) in addition to action skills.
+ * Used to select domain-specific skills (e.g. rust, latex) in addition to action skills.
  */
-export type WorkspaceType = "rust" | "cpp" | "typescript" | "unknown";
+export type WorkspaceType =
+  | "rust"
+  | "cpp"
+  | "typescript"
+  | "python"
+  | "go"
+  | "haskell"
+  | "julia"
+  | "ruby"
+  | "rails"
+  | "latex"
+  | "unknown";

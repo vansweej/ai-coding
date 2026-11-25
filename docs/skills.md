@@ -172,7 +172,14 @@ before "and specifically in Rust, do it this way."
 |-----------------|---------------|-------------------|
 | `Cargo.toml` | `rust` | `rust` |
 | `CMakeLists.txt` | `cpp` | `cpp` |
-| `package.json` | `typescript` | _(none)_ |
+| `go.mod` | `go` | `go` |
+| `stack.yaml`, `cabal.project`, root `*.cabal` | `haskell` | `haskell` |
+| `Project.toml` | `julia` | `julia` |
+| `config/application.rb` | `rails` | `ruby`, `rails` |
+| `Gemfile` | `ruby` | `ruby` |
+| `pyproject.toml`, `setup.py`, `requirements.txt` | `python` | `python` |
+| `latexmkrc`, `.latexmkrc`, root `*.tex` | `latex` | `latex`, `bibliography`, `academic-writing` |
+| `package.json` | `typescript` | `typescript` |
 | _(no marker)_ | `unknown` | _(none)_ |
 
 ### Examples
@@ -181,7 +188,8 @@ before "and specifically in Rust, do it this way."
 |--------|-----------|---------------------------|
 | `edit` | Rust project | `programmer`, `rust` |
 | `debug` | C++ project | `debugger`, `cpp` |
-| `plan` | TypeScript project | `architect` |
+| `plan` | TypeScript project | `architect`, `typescript` |
+| `edit` | LaTeX paper | `programmer`, `latex`, `bibliography`, `academic-writing` |
 | `chat` | Rust project | `rust` |
 | `explore` | Unknown | `explorer` |
 
@@ -520,7 +528,9 @@ interface SkillBackend {
 }
 
 /** Detected workspace project type from filesystem marker files. */
-type WorkspaceType = "rust" | "cpp" | "typescript" | "unknown";
+type WorkspaceType =
+  | "rust" | "cpp" | "typescript" | "python" | "go" | "haskell"
+  | "julia" | "ruby" | "rails" | "latex" | "unknown";
 
 /** Options for createBestBackend(). */
 interface CreateBackendOptions {

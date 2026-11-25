@@ -36,6 +36,13 @@ export const WORKSPACE_SKILLS: Readonly<Record<WorkspaceType, readonly string[]>
   rust: ["rust"],
   cpp: ["cpp"],
   typescript: ["typescript"],
+  python: ["python"],
+  go: ["go"],
+  haskell: ["haskell"],
+  julia: ["julia"],
+  ruby: ["ruby"],
+  rails: ["ruby", "rails"],
+  latex: ["latex", "bibliography", "academic-writing"],
   unknown: [],
 };
 
