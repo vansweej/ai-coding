@@ -1,6 +1,7 @@
 import { PATCH_OPS_JSON_SCHEMA, PATCH_TOOL_NAME } from "@ai-coding/shared";
 import type { DispatchRequest, ModelDispatcher, PatchOp, Result } from "@ai-coding/shared";
 
+import { EmptyCompletionError } from "../../../src/errors/classify-error";
 import { parsePatchOps } from "./patch-contract";
 import { boundedPayload } from "./patch-parse-diagnostic";
 
@@ -25,6 +26,11 @@ type AnthropicContentBlock = AnthropicTextBlock | AnthropicToolUseBlock;
 interface AnthropicMessageResponse {
   readonly content: readonly AnthropicContentBlock[];
   readonly stop_reason?: string;
+}
+
+/** Character length of the prompt actually sent (system plus user message). */
+function promptChars(request: DispatchRequest): number {
+  return request.prompt.length + (request.system?.length ?? 0);
 }
 
 /**
@@ -77,7 +83,9 @@ export class AnthropicDispatcher implements ModelDispatcher {
       if (!response.ok) {
         return {
           ok: false,
-          error: new Error(`Anthropic returned ${response.status}: ${await response.text()}`),
+          error: new Error(
+            `Anthropic returned ${response.status} (prompt ${promptChars(request)} chars): ${await response.text()}`,
+          ),
         };
       }
 
@@ -88,7 +96,12 @@ export class AnthropicDispatcher implements ModelDispatcher {
       const content = textBlock?.text;
 
       if (content === undefined) {
-        return { ok: false, error: new Error("Anthropic returned no content") };
+        return {
+          ok: false,
+          error: new EmptyCompletionError(
+            `Anthropic returned no content (stop_reason=${data.stop_reason ?? "none"}, prompt ${promptChars(request)} chars)`,
+          ),
+        };
       }
 
       return { ok: true, value: content };
@@ -144,7 +157,9 @@ export class AnthropicDispatcher implements ModelDispatcher {
       if (!response.ok) {
         return {
           ok: false,
-          error: new Error(`Anthropic returned ${response.status}: ${await response.text()}`),
+          error: new Error(
+            `Anthropic returned ${response.status} (prompt ${promptChars(request)} chars): ${await response.text()}`,
+          ),
         };
       }
 

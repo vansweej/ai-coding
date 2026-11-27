@@ -317,6 +317,45 @@ describe("AnthropicDispatcher", () => {
     }
   });
 
+  it("returns an EmptyCompletionError carrying the stop_reason and prompt size", async () => {
+    global.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({ content: [], stop_reason: "end_turn" }),
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    const result = await new AnthropicDispatcher("test-key").dispatch({
+      model: "claude-sonnet-5",
+      prompt: "Say hello",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.name).toBe("EmptyCompletionError");
+      expect(result.error.message).toContain("no content");
+      expect(result.error.message).toContain("stop_reason=end_turn");
+      expect(result.error.message).toContain("prompt 9 chars");
+    }
+  });
+
+  it("includes the prompt size in a non-ok error message", async () => {
+    global.fetch = (async () =>
+      ({
+        ok: false,
+        status: 413,
+        text: async () => "too large",
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    const result = await new AnthropicDispatcher("test-key").dispatch({
+      model: "claude-sonnet-5",
+      prompt: "Say hello",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("Anthropic returned 413 (prompt 9 chars)");
+    }
+  });
+
   it("returns error when API returns no content", async () => {
     global.fetch = (async () =>
       ({

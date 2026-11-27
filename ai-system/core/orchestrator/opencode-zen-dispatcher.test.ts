@@ -356,6 +356,26 @@ describe("OpenCodeZenDispatcher", () => {
     }
   });
 
+  it("returns an EmptyCompletionError when choices is absent", async () => {
+    global.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    const dispatcher = new OpenCodeZenDispatcher("test-key", "deepseek-v4-flash-free");
+    const result = await dispatcher.dispatch({ model: "opencode-free", prompt: "Say hello" });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.name).toBe("EmptyCompletionError");
+      expect(result.error.message).toContain("no content");
+      expect(result.error.message).toContain("finish_reason=none");
+      expect(result.error.message).toContain("prompt 9 chars");
+    }
+  });
+
   it("returns error when API returns empty choices", async () => {
     global.fetch = (async () =>
       ({

@@ -5,6 +5,8 @@ import {
   InvokeModelCommand,
 } from "@aws-sdk/client-bedrock-runtime";
 
+import { EmptyCompletionError } from "../../../src/errors/classify-error";
+
 const BEDROCK_ANTHROPIC_VERSION = "bedrock-2023-05-31";
 const DEFAULT_MAX_TOKENS = 8192;
 
@@ -24,6 +26,7 @@ interface AnthropicTextBlock {
 
 interface AnthropicMessageResponse {
   readonly content: readonly AnthropicTextBlock[];
+  readonly stop_reason?: string;
 }
 
 /** Minimal shape of the Bedrock client this dispatcher depends on (testable seam). */
@@ -125,7 +128,13 @@ export class BedrockDispatcher implements ModelDispatcher {
       const content = data.content[0]?.text;
 
       if (content === undefined) {
-        return { ok: false, error: new Error("Bedrock returned no content") };
+        const sent = request.prompt.length + (request.system?.length ?? 0);
+        return {
+          ok: false,
+          error: new EmptyCompletionError(
+            `Bedrock returned no content (stop_reason=${data.stop_reason ?? "none"}, prompt ${sent} chars)`,
+          ),
+        };
       }
 
       return { ok: true, value: content };

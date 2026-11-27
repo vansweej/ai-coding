@@ -239,6 +239,20 @@ describe("BedrockDispatcher", () => {
     expect(captured?.temperature).toBe(0.7);
   });
 
+  it("returns an EmptyCompletionError carrying the stop_reason and prompt size", async () => {
+    const body = encodeResponseBody({ content: [], stop_reason: "max_tokens" });
+    const dispatcher = new BedrockDispatcher(TEST_ARN, "eu-west-1", makeFakeInvoker(body));
+
+    const result = await dispatcher.dispatch(makeRequest());
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.name).toBe("EmptyCompletionError");
+      expect(result.error.message).toContain("no content");
+      expect(result.error.message).toContain("stop_reason=max_tokens");
+      expect(result.error.message).toContain("prompt 9 chars");
+    }
+  });
+
   it("returns error when Bedrock returns no content", async () => {
     const body = encodeResponseBody({ content: [] });
     const dispatcher = new BedrockDispatcher(TEST_ARN, "eu-west-1", makeFakeInvoker(body));

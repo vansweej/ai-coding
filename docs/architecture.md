@@ -1479,6 +1479,17 @@ when present, and the prompt length in characters. Non-ok Copilot responses
 read `Copilot returned <status> (prompt <N> chars): <body>`. There is no
 separate consecutive-empty cap; retries stay within the existing budget.
 
+### Empty completions on the other backends
+
+The Anthropic, Bedrock and OpenCode Zen dispatchers return the same
+`EmptyCompletionError` when a reply carries no text. Their messages keep the
+`no content` substring and add the provider's `stop_reason` (Anthropic,
+Bedrock) or `finish_reason` (Zen) plus the prompt length in characters.
+Non-ok Anthropic and Zen responses read
+`<Provider> returned <status> (prompt <N> chars): <body>`. An absent Zen
+`choices` field no longer throws a `TypeError`. Success-path prompt-size
+telemetry needs a ledger schema change and is deferred.
+
 ### Verification status
 
 The dual path has been verified two ways so far:

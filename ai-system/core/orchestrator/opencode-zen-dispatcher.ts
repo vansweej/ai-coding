@@ -1,14 +1,17 @@
 import type { DispatchRequest, ModelDispatcher, Result } from "@ai-coding/shared";
 
+import { EmptyCompletionError } from "../../../src/errors/classify-error";
+
 const ZEN_CHAT_URL = "https://opencode.ai/zen/v1/chat/completions";
 const DEFAULT_MAX_TOKENS = 8192;
 
 interface OpenAIChoice {
-  readonly message: { readonly content: string };
+  readonly finish_reason?: string;
+  readonly message?: { readonly content: string };
 }
 
 interface OpenAIChatResponse {
-  readonly choices: readonly OpenAIChoice[];
+  readonly choices?: readonly OpenAIChoice[];
 }
 
 /**
@@ -78,18 +81,27 @@ export class OpenCodeZenDispatcher implements ModelDispatcher {
         signal: request.signal,
       });
 
+      const sent = request.prompt.length + (request.system?.length ?? 0);
       if (!response.ok) {
         return {
           ok: false,
-          error: new Error(`OpenCode Zen returned ${response.status}: ${await response.text()}`),
+          error: new Error(
+            `OpenCode Zen returned ${response.status} (prompt ${sent} chars): ${await response.text()}`,
+          ),
         };
       }
 
       const data = (await response.json()) as OpenAIChatResponse;
-      const content = data.choices[0]?.message.content;
+      const firstChoice = data.choices?.[0];
+      const content = firstChoice?.message?.content;
 
       if (content === undefined) {
-        return { ok: false, error: new Error("OpenCode Zen returned no content") };
+        return {
+          ok: false,
+          error: new EmptyCompletionError(
+            `OpenCode Zen returned no content (finish_reason=${firstChoice?.finish_reason ?? "none"}, prompt ${sent} chars)`,
+          ),
+        };
       }
 
       return { ok: true, value: content };
