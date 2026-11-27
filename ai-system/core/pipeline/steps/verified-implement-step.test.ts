@@ -24,6 +24,8 @@ import {
   buildBaselineContext,
   buildPaletteLanguageConfig,
   buildVerificationFailurePrompt,
+  capErrorOutput,
+  capText,
   computeWorkingTreeDiff,
   createVerifiedImplementStep,
   isNonRetryableLogicError,
@@ -1057,6 +1059,57 @@ describe("buildVerificationFailurePrompt", () => {
   });
 });
 
+describe("buildVerificationFailurePrompt bounds and precedence", () => {
+  it("lists the repair rules in precedence order", () => {
+    const prompt = buildVerificationFailurePrompt("do it", "code", "error");
+    expect(prompt).toContain("Rules (in order of precedence):");
+    const gate = prompt.indexOf("1. Gate output takes precedence");
+    const spec = prompt.indexOf("2. A test's expected values are the specification");
+    const asserts = prompt.indexOf("3. Only the listed Assert lines are binding invariants.");
+    expect(gate).toBeGreaterThan(-1);
+    expect(spec).toBeGreaterThan(gate);
+    expect(asserts).toBeGreaterThan(spec);
+    expect(prompt).toContain("hand-traced");
+    expect(prompt).not.toContain("Change only what the instruction and the error require.");
+  });
+
+  it("bounds error output keeping the first-failure head and the tail", () => {
+    const errorOutput = `First failure: gate lint\n${"e".repeat(60_000)}\nTAIL-END`;
+    const prompt = buildVerificationFailurePrompt("do it", "code", errorOutput);
+    expect(prompt).toContain("First failure: gate lint");
+    expect(prompt).toContain("TAIL-END");
+    expect(prompt).toContain("ai-coding: truncated");
+    expect(prompt.length).toBeLessThan(20_000);
+  });
+
+  it("bounds previously written code", () => {
+    const prompt = buildVerificationFailurePrompt("do it", "c".repeat(100_000), "error");
+    expect(prompt.length).toBeLessThan(45_000);
+  });
+});
+
+describe("capText and capErrorOutput", () => {
+  it("returns short text unchanged", () => {
+    expect(capText("abc", 10)).toBe("abc");
+    expect(capErrorOutput("short")).toBe("short");
+  });
+
+  it("keeps head and tail around the truncation marker", () => {
+    const out = capText(`HEAD${"m".repeat(100)}TAIL`, 20, 4);
+    expect(out.startsWith("HEAD")).toBe(true);
+    expect(out.endsWith("TAIL")).toBe(true);
+    expect(out).toContain("truncated 88 chars]");
+  });
+
+  it("re-prepends a First failure block that lies beyond the kept head", () => {
+    const text = `${"x".repeat(20_000)}\nFirst failure:\nE0001 boom\n${"y".repeat(10_000)}`;
+    const out = capErrorOutput(text);
+    expect(out.startsWith("First failure:")).toBe(true);
+    expect(out).toContain("E0001 boom");
+    expect(out.length).toBeLessThan(19_000);
+  });
+});
+
 describe("isNonRetryableLogicError patch-response exemptions", () => {
   it("treats a PatchProseReplyError as retryable", () => {
     const error = new Error("Failed to parse patches: No edit blocks were found.");
@@ -1186,6 +1239,21 @@ describe("buildBaselineContext", () => {
     writeFileSync(join(nmDir, "index.ts"), "should be excluded");
     const result = buildBaselineContext(dir, tsConfig(["."]));
     expect(result).not.toContain("should be excluded");
+  });
+
+  it("lists a file only once when sourceRoots overlap", () => {
+    const srcDir = join(dir, "src");
+    mkdirSync(srcDir);
+    writeFileSync(join(srcDir, "once.ts"), "export const once = 1;");
+    const result = buildBaselineContext(dir, tsConfig(["src", "."]));
+    expect(result.split("export const once = 1;")).toHaveLength(2);
+  });
+
+  it("truncates an oversized file with the non-comment marker", () => {
+    writeFileSync(join(dir, "big.ts"), "x".repeat(50_000));
+    const result = buildBaselineContext(dir, tsConfig(["."]));
+    expect(result).toContain("ai-coding: truncated");
+    expect(result.length).toBeLessThan(45_000);
   });
 
   it("defaults to workspace root when sourceRoots is undefined", () => {

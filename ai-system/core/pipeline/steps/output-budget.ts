@@ -21,3 +21,29 @@ export function resolveMaxOutputTokens(env: Record<string, string | undefined>):
   if (!Number.isInteger(value) || value <= 0) return DEFAULT_MAX_OUTPUT_TOKENS;
   return value;
 }
+
+/** Environment variable name overriding the baseline-context character budget. */
+export const CONTEXT_CHAR_BUDGET_ENV = "AI_CODING_CONTEXT_CHAR_BUDGET";
+
+/**
+ * Resolve the total character budget for the baseline project-file context.
+ *
+ * Reads {@link CONTEXT_CHAR_BUDGET_ENV}. A valid positive integer wins;
+ * anything else (missing, zero, negative, fractional, non-numeric) falls back
+ * to `fallback`. Pure: all input is passed in.
+ *
+ * @param env - The environment to read.
+ * @param fallback - The default budget (normally `DEFAULT_CONTEXT_CHAR_BUDGET`).
+ */
+export function resolveContextCharBudget(
+  env: Record<string, string | undefined>,
+  fallback: number,
+): number {
+  const raw = env[CONTEXT_CHAR_BUDGET_ENV];
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return fallback;
+  const value = Number.parseInt(trimmed, 10);
+  if (!Number.isInteger(value) || value <= 0) return fallback;
+  return value;
+}

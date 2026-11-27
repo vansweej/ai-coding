@@ -24,10 +24,15 @@ import { applyPatch } from "./apply-patch-step";
 import type { BestSoFar } from "./best-so-far";
 import { recordAttempt, revertToBest } from "./best-so-far";
 import { fingerprintFailure, hasConverged } from "./convergence";
-import { resolveMaxOutputTokens } from "./output-budget";
+import { resolveContextCharBudget, resolveMaxOutputTokens } from "./output-budget";
 import { parsePatch, stripEnclosingFence, stripStrayFences } from "./parse-patch";
 import { compareProgress, scoreFailure } from "./progress-score";
-import { renderBoundedFileContents } from "./prompt-context";
+import {
+  DEFAULT_CONTEXT_CHAR_BUDGET,
+  DEFAULT_PER_FILE_CHAR_CAP,
+  renderBoundedFileContents,
+  truncationMarker,
+} from "./prompt-context";
 import { tryStructuredPhase } from "./structured-implement";
 import type { VerificationFailure } from "./verification-failure";
 import { classifyVerificationFailure } from "./verification-failure";
@@ -82,6 +87,51 @@ const JUNK_DIRS = new Set([
 /** Maximum number of source files collected for context to prevent prompt bloat. */
 const MAX_SOURCE_FILES = 100;
 
+/** Cap on verification error output carried into a retry prompt. */
+const MAX_ERROR_OUTPUT_CHARS = 16_000;
+
+/** Tail of the error output kept after truncation (final summary lines). */
+const ERROR_OUTPUT_TAIL_CHARS = 4_000;
+
+/** Characters of a `First failure:` block re-prepended when it lies past the head. */
+const FIRST_FAILURE_BLOCK_CHARS = 2_000;
+
+/** Cap on previously written code carried into a retry prompt. */
+const MAX_WRITTEN_CODE_CHARS = 40_000;
+
+/**
+ * Bound `text` to roughly `cap` characters: keep the head and an optional
+ * `tailChars` tail, joined by the non-comment `truncationMarker`. Returns
+ * `text` unchanged when it already fits. Pure; never throws.
+ *
+ * @param text - The text to bound.
+ * @param cap - Maximum characters kept from `text` (head plus tail).
+ * @param tailChars - Characters kept from the end of `text`; defaults to 0.
+ */
+export function capText(text: string, cap: number, tailChars = 0): string {
+  if (text.length <= cap) return text;
+  const tail = tailChars > 0 ? text.slice(-tailChars) : "";
+  const head = text.slice(0, Math.max(0, cap - tail.length));
+  const dropped = text.length - head.length - tail.length;
+  return `${head}${truncationMarker(dropped)}${tail}`;
+}
+
+/**
+ * Bound verification error output for a retry prompt with `capText`, and
+ * guarantee the gate's `First failure:` summary survives: when that block
+ * starts beyond the kept head, a bounded copy of it is prepended. Pure.
+ *
+ * @param text - The raw verification error output.
+ */
+export function capErrorOutput(text: string): string {
+  const capped = capText(text, MAX_ERROR_OUTPUT_CHARS, ERROR_OUTPUT_TAIL_CHARS);
+  if (capped === text) return text;
+  const at = text.indexOf("First failure:");
+  const headChars = MAX_ERROR_OUTPUT_CHARS - ERROR_OUTPUT_TAIL_CHARS;
+  if (at === -1 || at + FIRST_FAILURE_BLOCK_CHARS <= headChars) return capped;
+  return `${text.slice(at, at + FIRST_FAILURE_BLOCK_CHARS)}\n${capped}`;
+}
+
 /**
  * Recursively discover source files under the given root directories.
  *
@@ -95,6 +145,8 @@ function discoverSourceFiles(
 ): string[] {
   const extSet = new Set(exts);
   const found: string[] = [];
+  const seenFiles = new Set<string>();
+  const visitedDirs = new Set<string>();
 
   for (const root of roots) {
     if (found.length >= MAX_SOURCE_FILES) break;
@@ -104,6 +156,8 @@ function discoverSourceFiles(
     const stack: string[] = [rootAbs];
     while (stack.length > 0 && found.length < MAX_SOURCE_FILES) {
       const dir = stack.pop() as string;
+      if (visitedDirs.has(dir)) continue;
+      visitedDirs.add(dir);
       try {
         for (const entry of readdirSync(dir, { withFileTypes: true })) {
           if (entry.isDirectory()) {
@@ -113,8 +167,10 @@ function discoverSourceFiles(
           } else if (entry.isFile()) {
             const dotIndex = entry.name.lastIndexOf(".");
             const ext = dotIndex >= 0 ? entry.name.slice(dotIndex) : "";
-            if (extSet.has(ext) && found.length < MAX_SOURCE_FILES) {
-              found.push(join(dir, entry.name));
+            const filePath = join(dir, entry.name);
+            if (extSet.has(ext) && !seenFiles.has(filePath) && found.length < MAX_SOURCE_FILES) {
+              seenFiles.add(filePath);
+              found.push(filePath);
             }
           }
         }
@@ -288,16 +344,19 @@ export function buildVerificationFailurePrompt(
     "Fix the implementation so verification passes.",
     "Output ONLY aider-style SEARCH/REPLACE patches for files that need changes.",
     "",
-    "Rules:",
-    "Preserve every existing line you were not asked to change byte-for-byte, including comments and non-ASCII characters.",
-    "Never replace content with placeholder or summary comments.",
-    "Change only what the instruction and the error require.",
+    "Rules (in order of precedence):",
+    "1. Gate output takes precedence over any wording in the instruction that asks to keep code verbatim or unchanged.",
+    "2. A test's expected values are the specification: do not change an expected value unless the instruction contains the word hand-traced for that test or value.",
+    "3. Only the listed Assert lines are binding invariants.",
+    "4. Make the minimal edits needed to make the gates pass, including edits to code the instruction provided.",
+    "5. Preserve every existing line you were not asked to change and that is unrelated to the failure byte-for-byte, including comments and non-ASCII characters.",
+    "6. Never replace content with placeholder or summary comments.",
     "",
     "Original instruction:",
     originalInstruction,
     "",
     "Previously written code:",
-    writtenCode,
+    capText(writtenCode, MAX_WRITTEN_CODE_CHARS),
     "",
   ];
 
@@ -314,7 +373,7 @@ export function buildVerificationFailurePrompt(
   }
 
   parts.push("Verification error output:");
-  parts.push(errorOutput);
+  parts.push(capErrorOutput(errorOutput));
 
   return parts.join("\n");
 }
@@ -363,20 +422,29 @@ export function buildBaselineContext(workspace: string, config: DevCycleLanguage
   const parts: string[] = [];
 
   if (files.length > 0) {
+    const budget = resolveContextCharBudget(process.env, DEFAULT_CONTEXT_CHAR_BUDGET);
     const fileParts: string[] = [];
+    let usedChars = 0;
+    let omittedChars = 0;
     for (const file of files) {
       const relPath = relative(workspace, file);
-      const content = readFileSync(file, "utf8");
+      const content = capText(readFileSync(file, "utf8"), DEFAULT_PER_FILE_CHAR_CAP);
+      if (usedChars + content.length > budget) {
+        omittedChars += content.length;
+        continue;
+      }
+      usedChars += content.length;
       fileParts.push(`// ${relPath}\n${content}`);
     }
+    if (omittedChars > 0) fileParts.push(truncationMarker(omittedChars).trim());
     parts.push(`Existing project files:\n\n${fileParts.join("\n\n---\n\n")}`);
   }
 
-  // Include current git diff
+  // Include current git diff, bounded like a single file.
   try {
     const gitDiff = execSync("git diff", { cwd: workspace, encoding: "utf8" });
     if (gitDiff.trim()) {
-      parts.push(`Current git diff:\n\n${gitDiff}`);
+      parts.push(`Current git diff:\n\n${capText(gitDiff, DEFAULT_PER_FILE_CHAR_CAP)}`);
     }
   } catch {
     // git diff failed; continue without it

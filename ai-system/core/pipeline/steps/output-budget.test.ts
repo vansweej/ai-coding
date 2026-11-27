@@ -1,10 +1,30 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  CONTEXT_CHAR_BUDGET_ENV,
   DEFAULT_MAX_OUTPUT_TOKENS,
   MAX_OUTPUT_TOKENS_ENV,
+  resolveContextCharBudget,
   resolveMaxOutputTokens,
 } from "./output-budget";
+
+describe("resolveContextCharBudget", () => {
+  it("returns the fallback when unset", () => {
+    expect(resolveContextCharBudget({}, 120_000)).toBe(120_000);
+  });
+
+  it("returns a valid positive integer override", () => {
+    expect(resolveContextCharBudget({ [CONTEXT_CHAR_BUDGET_ENV]: "200000" }, 120_000)).toBe(
+      200_000,
+    );
+  });
+
+  it("falls back for invalid overrides", () => {
+    for (const raw of ["many", "0", "-1", "1.5"]) {
+      expect(resolveContextCharBudget({ [CONTEXT_CHAR_BUDGET_ENV]: raw }, 120_000)).toBe(120_000);
+    }
+  });
+});
 
 describe("resolveMaxOutputTokens", () => {
   it("returns the default when the environment does not set a value", () => {

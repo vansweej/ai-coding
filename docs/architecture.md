@@ -25,6 +25,22 @@ fallback the prompt carries the real `git diff HEAD` working-tree diff instead
 of a placeholder, and every prompt lists the phase's rendered `Assert:`
 directives.
 
+The retry and baseline prompts are bounded as well. `buildBaselineContext`
+de-duplicates files reached through overlapping `sourceRoots` (for example the
+Rust plan config's `["src", "crates", "."]`), caps each file at
+`DEFAULT_PER_FILE_CHAR_CAP`, stops adding files once the total budget is spent
+(`DEFAULT_CONTEXT_CHAR_BUDGET`, overridable via
+`AI_CODING_CONTEXT_CHAR_BUDGET`, resolved by `resolveContextCharBudget`), and
+caps the `git diff`. `buildVerificationFailurePrompt` caps the previously
+written code at 40,000 characters and the error output at 16,000 characters
+(`capErrorOutput`: head plus a 4,000-character tail; a first-failure block
+that lies past the head is re-prepended). Every cut carries the non-comment
+`truncationMarker` text. Its rules are listed in precedence
+order: gate output first, then test expectations as the specification (an
+expected value may change only when the instruction contains the word
+hand-traced for it), then the listed Assert lines, then minimal edits, then
+byte-for-byte preservation of unrelated lines.
+
 ---
 
 ## Component Layering

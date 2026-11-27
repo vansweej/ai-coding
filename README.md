@@ -79,6 +79,14 @@ export AI_CODING_MAX_OUTPUT_TOKENS=32000
 Any missing, zero, negative, fractional, or non-numeric value falls back to the
 16,384-token default.
 
+### Retry context budget (optional)
+
+The baseline project-file context in implement and retry prompts is capped at
+120,000 characters in total (40,000 per file). Override the total with the
+`AI_CODING_CONTEXT_CHAR_BUDGET` environment variable set to a positive integer,
+for example `export AI_CODING_CONTEXT_CHAR_BUDGET=200000`. Any missing, zero,
+negative, fractional, or non-numeric value falls back to the default.
+
 ---
 
 ### Dispatch timeouts (optional)
