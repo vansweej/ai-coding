@@ -1,4 +1,5 @@
 import type { PhaseAssertion } from "./phase-assertions";
+import { normalizeAssertSpec } from "./phase-assertions";
 import { extractPlanEditPairs, simulatePlanEdits } from "./plan-edit-blocks";
 import type { PlanFile } from "./plan-parser";
 import { checkEditScope } from "./steps/edit-scope-guard";
@@ -32,6 +33,13 @@ import { checkEditScope } from "./steps/edit-scope-guard";
  *     non-ASCII).
  *   - `assert-needle-unsourced` (warn): a `contains` needle produced by no plan
  *     NEW block and absent from the current file (requires `readFile`).
+ *   - `assert-near-miss` (error): a line outside fenced blocks that is a
+ *     known-verb Assert directive the parser will not consume (indented,
+ *     bulleted or backticked), or a bulleted bare verb form.
+ *   - `assert-normalized` (warn): an Assert line whose path or needle had a
+ *     surrounding backtick or quote pair stripped by the parser.
+ *   - `verbatim-prohibition` (warn): step prose outside fenced blocks that asks
+ *     for verbatim code; such prose is not enforced and blocks repair.
  */
 
 /** Severity of a preflight violation. */
@@ -225,6 +233,93 @@ function newBlocksForPath(plan: PlanFile, filePath: string): readonly string[] {
   return bodies;
 }
 
+/** The exact `Assert:` directive shape the plan parser consumes. */
+const PARSED_ASSERT_RE = /^Assert:\s*(.+)$/;
+
+/** Assertion shapes the parser silently ignores (see `assertNearMissViolations`). */
+const NEAR_MISS_PATTERNS: readonly RegExp[] = [
+  /^(?:\s+|\s*[-*+]\s+`?|`)Assert:\s*(?:contains|not-contains|not-contains-outside-tests|exists|not-exists|matches|toml-keys|test)\s/,
+  /^\s*[-*+]\s+`?(?:contains|not-contains|not-contains-outside-tests|matches|toml-keys)\s+`?\S+`?\s+::\s/,
+  /^\s*[-*+]\s+`?(?:exists|not-exists|test)\s+`?[\w./-]+\.\w+`?`?\s*$/,
+];
+
+/** Prose prohibitions the pipeline cannot enforce. */
+const PROHIBITION_RE = /\b(verbatim|exactly as written|do not (modify|change|alter|touch))\b/i;
+
+/**
+ * Lines of `text` outside fenced blocks. A fence opens on a line starting
+ * with three or more backticks and closes only on a backtick-only line at
+ * least as long, so inner shorter fences stay inside.
+ */
+function linesOutsideFences(text: string): readonly string[] {
+  const kept: string[] = [];
+  let openFence = 0;
+  for (const line of text.split("\n")) {
+    const run = /^\s*(`{3,})/.exec(line);
+    if (run !== null) {
+      const ticks = run[1].length;
+      if (openFence === 0) {
+        openFence = ticks;
+        continue;
+      }
+      if (ticks >= openFence && line.trim() === run[1]) {
+        openFence = 0;
+        continue;
+      }
+    }
+    if (openFence === 0) kept.push(line);
+  }
+  return kept;
+}
+
+/** `assert-near-miss` errors for assertion lines the parser would ignore. */
+function assertNearMissViolations(planText: string): readonly PreflightViolation[] {
+  const violations: PreflightViolation[] = [];
+  for (const line of linesOutsideFences(planText)) {
+    if (PARSED_ASSERT_RE.test(line)) continue;
+    if (!NEAR_MISS_PATTERNS.some((pattern) => pattern.test(line))) continue;
+    violations.push({
+      rule: "assert-near-miss",
+      severity: "error",
+      message: `Line looks like an Assert directive but is not parsed as one (it must start at column 0 with "Assert: "): ${line.trim()}`,
+    });
+  }
+  return violations;
+}
+
+/** `assert-normalized` warnings for Assert lines whose wrappers were stripped. */
+function assertNormalizedViolations(planText: string): readonly PreflightViolation[] {
+  const violations: PreflightViolation[] = [];
+  for (const line of planText.split("\n")) {
+    const match = PARSED_ASSERT_RE.exec(line);
+    if (match === null || !normalizeAssertSpec(match[1]).normalized) continue;
+    violations.push({
+      rule: "assert-normalized",
+      severity: "warn",
+      message: `An Assert line had a surrounding backtick or quote pair stripped from its path or needle; verify the result: ${line.trim()}`,
+    });
+  }
+  return violations;
+}
+
+/** `verbatim-prohibition` warnings for unenforceable prose prohibitions. */
+function verbatimProhibitionViolations(plan: PlanFile): readonly PreflightViolation[] {
+  const violations: PreflightViolation[] = [];
+  for (const phase of plan.phases) {
+    for (const step of phase.steps) {
+      const hit = linesOutsideFences(step.body).find((line) => PROHIBITION_RE.test(line));
+      if (hit === undefined) continue;
+      violations.push({
+        rule: "verbatim-prohibition",
+        severity: "warn",
+        phase: phase.number,
+        message: `Phase ${phase.number} step ${step.number} prose says "${hit.trim()}"; prose prohibitions are not enforced and block repair; use Assert: lines for invariants`,
+      });
+    }
+  }
+  return violations;
+}
+
 /** `fragile-assert` and `assert-needle-unsourced` warnings over contains-family asserts. */
 function fragileAssertViolations(
   input: PreflightInput,
@@ -345,6 +440,18 @@ export function runPreflight(input: PreflightInput): PreflightReport {
   }
 
   for (const violation of fragileAssertViolations(input, readFile)) {
+    violations.push(violation);
+  }
+
+  for (const violation of assertNearMissViolations(input.planText)) {
+    violations.push(violation);
+  }
+
+  for (const violation of assertNormalizedViolations(input.planText)) {
+    violations.push(violation);
+  }
+
+  for (const violation of verbatimProhibitionViolations(input.plan)) {
     violations.push(violation);
   }
 

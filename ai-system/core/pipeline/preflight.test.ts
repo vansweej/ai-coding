@@ -169,6 +169,68 @@ describe("runPreflight", () => {
     expect(report.violations.some((v) => v.rule === "assert-path-missing")).toBe(false);
   });
 
+  const nearMissPlan = (bodyLines: readonly string[]): string =>
+    [
+      "# Feature: F",
+      "## Phase 1: P",
+      "Commit message: feat: x",
+      "### Step 1: Do",
+      "Edit src/a.ts",
+      ...bodyLines,
+    ].join("\n");
+
+  const nearMisses = (text: string) =>
+    runPreflight({ plan: parseOk(text), planText: text, fileExists: existsAll }).violations.filter(
+      (v) => v.rule === "assert-near-miss",
+    );
+
+  it("errors on the bulleted content-verb line under an Asserts heading, only once", () => {
+    const hits = nearMisses(nearMissPlan(["Asserts:", "- `contains crates/x.rs :: needle`"]));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.severity).toBe("error");
+    expect(hits[0]?.message).toContain("contains crates/x.rs :: needle");
+  });
+
+  it("does not flag Asserts prose bullets", () => {
+    expect(nearMisses(nearMissPlan(["- Asserts: describeCause exported"]))).toHaveLength(0);
+  });
+
+  it("errors on an indented Assert line", () => {
+    expect(nearMisses(nearMissPlan(["  Assert: exists src/a.ts"]))).toHaveLength(1);
+  });
+
+  it("does not flag assertion lines inside a fence", () => {
+    const text = nearMissPlan([FENCE, "  Assert: exists src/a.ts", "- `exists src/a.ts`", FENCE]);
+    expect(nearMisses(text)).toHaveLength(0);
+  });
+
+  it("warns assert-normalized for a backticked Assert path", () => {
+    const text = [
+      "# Feature: F",
+      "## Phase 1: P",
+      "Commit message: feat: x",
+      "Assert: exists `src/a.ts`",
+      "### Step 1: Do",
+      "Edit src/a.ts",
+    ].join("\n");
+    const report = runPreflight({ plan: parseOk(text), planText: text, fileExists: existsAll });
+    const hit = report.violations.find((v) => v.rule === "assert-normalized");
+    expect(hit?.severity).toBe("warn");
+  });
+
+  it("warns verbatim-prohibition for prose but not for fenced code or 'unchanged'", () => {
+    const flagged = nearMissPlan(["Keep the function verbatim."]);
+    const fenced = nearMissPlan([FENCE, "// keep this verbatim", FENCE]);
+    const unchanged = nearMissPlan(["The rest of the file is unchanged."]);
+    const rule = (text: string) =>
+      runPreflight({ plan: parseOk(text), planText: text, fileExists: existsAll }).violations.find(
+        (v) => v.rule === "verbatim-prohibition",
+      );
+    expect(rule(flagged)?.severity).toBe("warn");
+    expect(rule(fenced)).toBeUndefined();
+    expect(rule(unchanged)).toBeUndefined();
+  });
+
   it("warns commit-message-normalized when the parser stripped delimiters", () => {
     const text = [
       "# Feature: F",

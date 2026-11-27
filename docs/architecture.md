@@ -412,6 +412,20 @@ brackets and trailing punctuation) against the Assert path instead of raw
 substrings. Assert paths wrapped in backticks or quotes are normalised by
 `parseAssertion`, so they no longer fail after apply with "could not be read".
 
+### Preflight near-miss and prohibition rules
+
+Three preflight rules close silent plan defects. `assert-near-miss` (error)
+flags lines outside fenced blocks that the parser will not consume as an
+assertion but clearly are one: an indented, bulleted or backticked
+`Assert:` followed by a known verb, a bulleted content verb with the ` :: `
+separator, or a bulleted `exists`/`not-exists`/`test` with a single
+file-like argument. Headings such as `Asserts:` and prose bullets never
+fire. `assert-normalized` (warn) reports Assert lines whose path or needle
+had a wrapping pair stripped. `verbatim-prohibition` (warn) reports step
+prose outside fences matching verbatim, exactly-as-written or
+do-not-modify wording, because prose prohibitions are not enforced and
+block repair.
+
 ### Commit-guard sequence in `runPhase` (false-green hardening)
 
 After a phase's verified-implement step reports verification success, `runPhase`

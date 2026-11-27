@@ -226,7 +226,12 @@ require network access or valid API tokens.
   needles. These new checks have WARN severity. It predicts the run shape without any model
   dispatch or working-tree mutation. Any preflight error exits 3; `--strict` promotes warnings to
   errors. Commit messages wrapped in matching backticks/quotes are normalized during parsing so
-  they never leak into git history.
+  they never leak into git history. Preflight also reports `assert-near-miss` (ERROR: a
+  known-verb Assert directive that is indented, bulleted or backticked, or a bulleted bare verb
+  form, outside fenced blocks, which the parser would silently ignore), `assert-normalized`
+  (WARN: an Assert path or needle had a wrapping pair stripped) and `verbatim-prohibition`
+  (WARN: step prose such as verbatim or do-not-modify wording, which is not enforced and blocks
+  repair; use Assert lines for invariants).
 
 Use `doctor` to verify the installation is intact after `home-manager switch` or a dependency
 update. Exit code 0 when all checks pass, exit code 3 when any check fails.
