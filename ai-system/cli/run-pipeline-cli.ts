@@ -23,7 +23,7 @@ import {
 } from "../core/pipeline/feature-runner";
 import { BaselineCheckError } from "../core/pipeline/phase-runner";
 import { parsePlanFile } from "../core/pipeline/plan-parser";
-import { runPreflight } from "../core/pipeline/preflight";
+import { planAfterResume, runPreflight } from "../core/pipeline/preflight";
 import type { OnProgress } from "../core/pipeline/progress";
 import { buildTheme, formatProgressEvent } from "../core/pipeline/progress";
 import { detectResumeState } from "../core/pipeline/resume";
@@ -263,7 +263,7 @@ async function main(): Promise<void> {
       console.log(formatPredictedRunShape(predictedShape));
 
       const dryRunPreflight = runPreflight({
-        plan: parseResult.value,
+        plan: planAfterResume(parseResult.value, resumeState.lastPhaseNumber),
         planText: planContent,
         fileExists: (p) => existsSync(resolve(workspace, p)),
         readFile: (p) => {
@@ -347,8 +347,11 @@ async function main(): Promise<void> {
 
     const preflightParse = parsePlanFile(planContent);
     if (preflightParse.ok) {
+      // Validate only the phases this run will execute: on resume, phases that
+      // are already committed must not fail preflight against today's tree.
+      const preflightResume = await detectResumeState(workspace);
       const preflightReport = runPreflight({
-        plan: preflightParse.value,
+        plan: planAfterResume(preflightParse.value, preflightResume.lastPhaseNumber),
         planText: planContent,
         fileExists: (p) => existsSync(resolve(workspace, p)),
         readFile: (p) => {

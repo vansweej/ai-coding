@@ -126,6 +126,52 @@ function parseTomlSource(source: string): Result<Record<string, unknown>> {
  */
 export const assertGrammarVersion = 5;
 
+/** Delimiters that may wrap an Assert path or needle by mistake. */
+const ASSERT_WRAPPERS: readonly string[] = ["`", '"', "'"];
+
+/**
+ * Strip ONE enclosing pair of matching delimiters (backtick, double or single
+ * quote) from `text`, only when that delimiter does not also occur inside.
+ */
+function stripEnclosingPair(text: string): { readonly value: string; readonly stripped: boolean } {
+  const trimmed = text.trim();
+  const first = trimmed.charAt(0);
+  if (trimmed.length < 3 || !ASSERT_WRAPPERS.includes(first)) {
+    return { value: trimmed, stripped: false };
+  }
+  const inner = trimmed.slice(1, -1);
+  if (trimmed.charAt(trimmed.length - 1) !== first || inner.includes(first)) {
+    return { value: trimmed, stripped: false };
+  }
+  return { value: inner.trim(), stripped: true };
+}
+
+/**
+ * Normalize the text after `Assert:` by stripping one enclosing delimiter
+ * pair from the path and, only when the path itself was wrapped, from the
+ * text after the first ` :: ` separator. Normalisation never rejects a spec,
+ * so everything grammar version 5 accepted still parses. Pure; never throws.
+ *
+ * @param spec - The directive text after `Assert:`.
+ * @returns The normalized spec and whether anything was stripped.
+ */
+export function normalizeAssertSpec(spec: string): {
+  readonly spec: string;
+  readonly normalized: boolean;
+} {
+  const trimmedSpec = spec.trim();
+  const firstSpace = trimmedSpec.indexOf(" ");
+  if (firstSpace === -1) return { spec: trimmedSpec, normalized: false };
+  const verb = trimmedSpec.slice(0, firstSpace);
+  const rest = trimmedSpec.slice(firstSpace + 1);
+  const separatorIndex = rest.indexOf(SEPARATOR);
+  const path = stripEnclosingPair(separatorIndex === -1 ? rest : rest.slice(0, separatorIndex));
+  if (!path.stripped) return { spec: trimmedSpec, normalized: false };
+  if (separatorIndex === -1) return { spec: `${verb} ${path.value}`, normalized: true };
+  const tail = stripEnclosingPair(rest.slice(separatorIndex + SEPARATOR.length));
+  return { spec: `${verb} ${path.value}${SEPARATOR}${tail.value}`, normalized: true };
+}
+
 /**
  * Parses the text following an `Assert:` directive into a `PhaseAssertion`.
  *
@@ -141,7 +187,8 @@ export const assertGrammarVersion = 5;
  * ` :: ` is treated as the separator, so a needle may itself contain `::`
  * or further spaces. Never throws.
  */
-export function parseAssertion(spec: string): Result<PhaseAssertion> {
+export function parseAssertion(rawSpec: string): Result<PhaseAssertion> {
+  const spec = normalizeAssertSpec(rawSpec).spec;
   const trimmedSpec = spec.trim();
   const firstSpace = trimmedSpec.indexOf(" ");
   const verb = firstSpace === -1 ? trimmedSpec : trimmedSpec.slice(0, firstSpace);

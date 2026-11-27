@@ -4,7 +4,31 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { checkAssertions, parseAssertion } from "./phase-assertions";
+import { checkAssertions, normalizeAssertSpec, parseAssertion } from "./phase-assertions";
+
+describe("normalizeAssertSpec", () => {
+  it("leaves an unwrapped spec untouched", () => {
+    expect(normalizeAssertSpec("exists src/a.ts")).toEqual({
+      spec: "exists src/a.ts",
+      normalized: false,
+    });
+  });
+
+  it("strips backticks from a wrapped path", () => {
+    const result = parseAssertion("exists `src/a.ts`");
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value).toEqual({ kind: "exists", path: "src/a.ts" });
+    expect(normalizeAssertSpec("exists `src/a.ts`").normalized).toBe(true);
+  });
+
+  it("strips a wrapped needle only when the path was wrapped", () => {
+    const both = parseAssertion("contains `src/a.ts` :: `fn main(`");
+    const pathOnly = parseAssertion("contains src/a.ts :: `x`");
+    if (!both.ok || !pathOnly.ok) throw new Error("expected both to parse");
+    expect(both.value).toEqual({ kind: "contains", path: "src/a.ts", needle: "fn main(" });
+    expect(pathOnly.value).toEqual({ kind: "contains", path: "src/a.ts", needle: "`x`" });
+  });
+});
 
 describe("parseAssertion", () => {
   it("parses a valid contains directive", () => {

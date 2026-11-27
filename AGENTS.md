@@ -265,6 +265,10 @@ closest line on failure; `not-contains` stays an exact substring check.
 starts with `#[cfg(test)]` (the whole file if none) and is intended for Rust files with in-file
 test modules. `assertGrammarVersion` is 5.
 
+`parseAssertion` strips ONE enclosing pair of backticks or matching quotes from an Assert path
+and, only when the path was wrapped, from the text after the first ` :: `. This never rejects a
+spec that grammar version 5 accepted, so the version is unchanged and no new fixture is needed.
+
 ## Strict Mode, Degraded Exit Code, and `test` Assertion
 
 ### `--strict` flag

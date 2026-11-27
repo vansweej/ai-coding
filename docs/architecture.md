@@ -402,6 +402,16 @@ See [`docs/plan-cycle.md`](plan-cycle.md) and
 [`docs/plan-cycle-languages.md`](plan-cycle-languages.md) for the full user-facing guide and
 per-language prerequisites.
 
+### Resume-aware preflight and Assert normalisation
+
+Before preflight runs, the CLI calls `detectResumeState` and passes only the
+phases numbered after the last committed phase (`planAfterResume`), for both
+`--dry-run` and real runs. Preflight itself stays pure. `assert-path-missing`
+compares whitespace-separated prose tokens (stripped of backticks, quotes,
+brackets and trailing punctuation) against the Assert path instead of raw
+substrings. Assert paths wrapped in backticks or quotes are normalised by
+`parseAssertion`, so they no longer fail after apply with "could not be read".
+
 ### Commit-guard sequence in `runPhase` (false-green hardening)
 
 After a phase's verified-implement step reports verification success, `runPhase`

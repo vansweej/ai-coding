@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { parsePlanFile } from "./plan-parser";
-import { runPreflight } from "./preflight";
+import { planAfterResume, runPreflight } from "./preflight";
 
 const FENCE = "`".repeat(3);
 
@@ -70,6 +70,65 @@ describe("runPreflight", () => {
     ].join("\n");
     const report = runPreflight({ plan: parseOk(text), planText: text, fileExists: existsNone });
     expect(report.violations.some((v) => v.rule === "assert-path-missing")).toBe(false);
+  });
+
+  it("flags assert-path-missing on the normalised path of a backticked Assert", () => {
+    const text = [
+      "# Feature: F",
+      "## Phase 1: P",
+      "Commit message: feat: x",
+      "Assert: exists `src/ghost.ts`",
+      "### Step 1: Do",
+      "body mentions nothing relevant",
+    ].join("\n");
+    const report = runPreflight({ plan: parseOk(text), planText: text, fileExists: existsNone });
+    const missing = report.violations.find((v) => v.rule === "assert-path-missing");
+    expect(missing?.message).toContain('"src/ghost.ts"');
+  });
+
+  it("matches path mentions by token, not by substring", () => {
+    const text = [
+      "# Feature: F",
+      "## Phase 1: P",
+      "Commit message: feat: x",
+      "Assert: exists a.ts",
+      "### Step 1: Do",
+      "Edit data.ts only",
+    ].join("\n");
+    const report = runPreflight({ plan: parseOk(text), planText: text, fileExists: existsNone });
+    expect(report.violations.some((v) => v.rule === "assert-path-missing")).toBe(true);
+  });
+
+  it("accepts a backticked, parenthesised path mention", () => {
+    const text = [
+      "# Feature: F",
+      "## Phase 1: P",
+      "Commit message: feat: x",
+      "Assert: exists src/real.ts",
+      "### Step 1: Do",
+      "NEW (`src/real.ts`):",
+    ].join("\n");
+    const report = runPreflight({ plan: parseOk(text), planText: text, fileExists: existsNone });
+    expect(report.violations.some((v) => v.rule === "assert-path-missing")).toBe(false);
+  });
+
+  it("planAfterResume keeps only phases after the last completed one", () => {
+    const text = [
+      "# Feature: F",
+      "## Phase 1: A",
+      "Commit message: feat: a",
+      "### Step 1: Do",
+      "Edit src/a.ts",
+      "## Phase 2: B",
+      "Commit message: feat: b",
+      "### Step 1: Do",
+      "Edit src/b.ts",
+    ].join("\n");
+    const plan = parseOk(text);
+    expect(planAfterResume(plan, undefined)).toBe(plan);
+    expect(planAfterResume(plan, 0).phases).toHaveLength(2);
+    expect(planAfterResume(plan, 1).phases.map((p) => p.number)).toEqual([2]);
+    expect(planAfterResume(plan, 2).phases).toHaveLength(0);
   });
 
   it("does not flag assert-path-missing for not-exists assertions", () => {

@@ -98,6 +98,50 @@ function pathMentionedOutsideAsserts(path: string, planText: string): boolean {
   return false;
 }
 
+/** Characters trimmed from the start of a prose token before path comparison. */
+const TOKEN_LEAD_TRIM = "`\"'([<";
+
+/** Characters trimmed from the end of a prose token before path comparison. */
+const TOKEN_TAIL_TRIM = "`\"')]>,.;:!?";
+
+/** Reduce a whitespace-separated prose token to a bare path (no wrappers, no `./`). */
+function stripPathToken(token: string): string {
+  let start = 0;
+  let end = token.length;
+  while (start < end && TOKEN_LEAD_TRIM.includes(token.charAt(start))) start += 1;
+  while (end > start && TOKEN_TAIL_TRIM.includes(token.charAt(end - 1))) end -= 1;
+  const bare = token.slice(start, end);
+  return bare.startsWith("./") ? bare.slice(2) : bare;
+}
+
+/**
+ * True when some whitespace-separated token on a non-`Assert:` plan line,
+ * stripped of backticks, quotes, brackets and trailing punctuation, equals
+ * `path`. Unlike a raw substring check, `a.ts` is not "mentioned" by `data.ts`.
+ * Assumes repo paths contain no whitespace.
+ */
+function pathTokenMentionedOutsideAsserts(path: string, planText: string): boolean {
+  const target = stripPathToken(path);
+  for (const line of planText.split("\n")) {
+    if (/^\s*Assert:/.test(line)) continue;
+    if (line.split(/\s+/).some((token) => stripPathToken(token) === target)) return true;
+  }
+  return false;
+}
+
+/**
+ * Restrict a plan to the phases a resumed run will still execute: those
+ * numbered after `lastCompletedPhase`. Returns `plan` unchanged when nothing
+ * has been committed (`undefined`). Pure; never throws.
+ *
+ * @param plan - The parsed plan.
+ * @param lastCompletedPhase - The last committed phase number, if any.
+ */
+export function planAfterResume(plan: PlanFile, lastCompletedPhase: number | undefined): PlanFile {
+  if (lastCompletedPhase === undefined) return plan;
+  return { ...plan, phases: plan.phases.filter((phase) => phase.number > lastCompletedPhase) };
+}
+
 /** True when a fenced-block body contains a literal ellipsis that is NOT a JS spread. */
 function hasElidingEllipsis(body: string): boolean {
   const ellipsis = String.fromCodePoint(0x2026);
@@ -242,7 +286,7 @@ export function runPreflight(input: PreflightInput): PreflightReport {
       if (!PATH_REQUIRING_KINDS.has(assertion.kind)) continue;
       const path = assertionPath(assertion);
       if (input.fileExists(path)) continue;
-      if (pathMentionedOutsideAsserts(path, input.planText)) continue;
+      if (pathTokenMentionedOutsideAsserts(path, input.planText)) continue;
       violations.push({
         rule: "assert-path-missing",
         severity: "error",
