@@ -31,4 +31,7 @@ export const STRUCTURED_PATCH_SYSTEM =
   "operation ONLY for a genuinely new file that does not yet exist. When " +
   "you emit an `edit`, its `search` field MUST include the ENTIRE " +
   "contiguous region being replaced, so the old content is fully removed " +
-  "rather than left dangling alongside the new content.";
+  "rather than left dangling alongside the new content. " +
+  "Fenced blocks in the instruction may be wrapped in a wider outer fence; the outer " +
+  "fence is not content. Reproduce NEW text byte-for-byte, including the backtick " +
+  "count of any inner fences.";

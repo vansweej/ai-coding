@@ -12,4 +12,10 @@ describe("STRUCTURED_PATCH_SYSTEM", () => {
     expect(lower).toContain("edit");
     expect(lower).toContain("create");
   });
+
+  it("explains that a wider outer fence is not content", () => {
+    expect(STRUCTURED_PATCH_SYSTEM).toContain("outer fence");
+    expect(STRUCTURED_PATCH_SYSTEM).toContain("fence is not content");
+    expect(STRUCTURED_PATCH_SYSTEM).toContain("backtick");
+  });
 });

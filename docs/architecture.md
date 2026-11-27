@@ -1424,6 +1424,18 @@ This is **observability only** — none of these three emission points change
 which branch executes; they report a decision that was already being made
 silently.
 
+### Structured-path output budget and cause rendering
+
+`tryStructuredPhase` sends the same output-token budget as the text loop
+(`maxTokens: resolveMaxOutputTokens(process.env)`), so Copilot receives an
+explicit `max_tokens` instead of the provider default. A declined dispatch
+renders its `cause` through `describeCause`: an `Error` contributes its
+message, a plain object with a string `message` (such as `PatchOpsParseError`)
+contributes that message, and anything else is rendered as bounded JSON, so
+the `--verbose` feed never shows `[object Object]`. `STRUCTURED_PATCH_SYSTEM`
+also tells the model that a wider outer fence around an instruction block is
+not content and that inner fence backtick counts must be reproduced exactly.
+
 ### Per-backend implementations
 
 - **Anthropic** (`anthropic-dispatcher.ts`) — forces a single `tool_choice`

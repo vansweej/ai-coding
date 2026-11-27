@@ -11,7 +11,36 @@ import { STRUCTURED_PATCH_SYSTEM } from "../../orchestrator/patch-guidance";
 import { buildGitCleanArgs } from "../git-clean-args";
 import { applyPatch } from "./apply-patch-step";
 import { coerceCreatesToEdits } from "./coerce-create-to-edit";
+import { resolveMaxOutputTokens } from "./output-budget";
 import type { PatchEdit } from "./parse-patch";
+
+/** Maximum characters of a JSON-rendered cause kept by `describeCause`. */
+const MAX_CAUSE_JSON_CHARS = 500;
+
+/**
+ * Render an unknown error `cause` as human-readable text. An `Error` yields
+ * its message; a plain object with a string `message` field (for example
+ * `PatchOpsParseError`) yields that message; anything else is rendered as
+ * bounded JSON, falling back to `String(cause)`. Never throws.
+ *
+ * @param cause - Any value found on `Error.cause`.
+ * @returns A bounded description of the cause.
+ */
+export function describeCause(cause: unknown): string {
+  if (cause instanceof Error) return cause.message;
+  if (typeof cause === "object" && cause !== null && "message" in cause) {
+    const message = (cause as { readonly message: unknown }).message;
+    if (typeof message === "string") return message;
+  }
+  try {
+    const json = JSON.stringify(cause);
+    if (json === undefined) return String(cause);
+    if (json.length <= MAX_CAUSE_JSON_CHARS) return json;
+    return `${json.slice(0, MAX_CAUSE_JSON_CHARS)} [truncated]`;
+  } catch {
+    return String(cause);
+  }
+}
 
 /** A typed reason (plus human-readable message) for a declined structured phase. */
 export interface StructuredDecline {
@@ -343,16 +372,14 @@ export async function tryStructuredPhase(
   planText?: string,
 ): Promise<Result<"applied", StructuredDecline>> {
   try {
-    const llmOptions: LLMOptions = { system: STRUCTURED_PATCH_SYSTEM };
+    const llmOptions: LLMOptions = {
+      system: STRUCTURED_PATCH_SYSTEM,
+      maxTokens: resolveMaxOutputTokens(process.env),
+    };
     const outcome = await orchestratePatch(event, config, llmOptions);
     if (!outcome.ok) {
       const cause = outcome.error.cause;
-      const detail =
-        cause instanceof Error
-          ? cause.message
-          : cause !== undefined
-            ? String(cause)
-            : outcome.error.message;
+      const detail = cause !== undefined ? describeCause(cause) : outcome.error.message;
       return {
         ok: false,
         error: { reason: "dispatch-error", message: outcome.error.message, detail },

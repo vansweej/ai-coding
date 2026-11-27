@@ -24,7 +24,8 @@ import type {
 import type { ModelProfile } from "../../../config/model-profiles";
 import type { OrchestratorConfig } from "../../orchestrator/orchestrate";
 import { STRUCTURED_PATCH_SYSTEM } from "../../orchestrator/patch-guidance";
-import { tryStructuredPhase } from "./structured-implement";
+import { resolveMaxOutputTokens } from "./output-budget";
+import { describeCause, tryStructuredPhase } from "./structured-implement";
 
 function makeEvent(action: AIRequestEvent["action"] = "edit"): AIRequestEvent {
   return {
@@ -152,6 +153,31 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(workspace, { recursive: true, force: true });
+});
+
+describe("describeCause", () => {
+  it("returns an Error's message", () => {
+    expect(describeCause(new Error("boom"))).toBe("boom");
+  });
+
+  it("returns the string message of a plain object cause", () => {
+    expect(describeCause({ message: "op 0 has no kind" })).toBe("op 0 has no kind");
+  });
+
+  it("renders other objects as JSON, never as [object Object]", () => {
+    expect(describeCause({ a: 1 })).toBe('{"a":1}');
+  });
+
+  it("bounds a long JSON rendering", () => {
+    const rendered = describeCause({ big: "x".repeat(2000) });
+    expect(rendered.length).toBeLessThan(600);
+    expect(rendered).toContain("[truncated]");
+  });
+
+  it("falls back to String for values JSON cannot render", () => {
+    expect(describeCause(undefined)).toBe("undefined");
+    expect(describeCause(42)).toBe("42");
+  });
 });
 
 describe("tryStructuredPhase", () => {
@@ -285,6 +311,20 @@ describe("tryStructuredPhase", () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.system).toBe(STRUCTURED_PATCH_SYSTEM);
+  });
+
+  it("forwards the resolved output-token budget on the structured path", async () => {
+    const { dispatcher, requests } = recordingStructuredDispatcher([
+      { kind: "create", filePath: "src/budget.ts", contents: "export const b = 1;" },
+    ]);
+    const config: OrchestratorConfig = {
+      profile: CLAUDE_SONNET_PROFILE,
+      dispatchers: { "claude-sonnet-5": dispatcher },
+    };
+
+    const result = await tryStructuredPhase(makeEvent(), config, workspace);
+    expect(result.ok).toBe(true);
+    expect(requests[0]?.maxTokens).toBe(resolveMaxOutputTokens(process.env));
   });
 
   it("applies a multi-op whole-phase patch atomically", async () => {
