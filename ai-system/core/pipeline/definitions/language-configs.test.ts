@@ -141,12 +141,29 @@ describe("language configs", () => {
     expect(RUST_CONFIG.implementSystem).not.toContain("aider-style");
   });
 
+  it("createRustPlanConfig runs clippy-fix after check and before the clippy gate", () => {
+    const names = createRustPlanConfig({ mode: "skip" }, "")
+      .toolchainSteps("/tmp/ws")
+      .map((step) => step.name);
+    expect(names.indexOf("clippy-fix")).toBe(names.indexOf("check") + 1);
+    expect(names.indexOf("clippy")).toBe(names.indexOf("clippy-fix") + 1);
+    expect(RUST_CONFIG.toolchainSteps("/tmp/ws").map((step) => step.name)).not.toContain(
+      "clippy-fix",
+    );
+  });
+
   it("createRustPlanConfig respects skip directive", () => {
     const config = createRustPlanConfig({ mode: "skip" }, "");
     const steps = config.toolchainSteps("/tmp/ws");
     // With skip directive, coverage is not gated -- the tarpaulin instrumented
     // rebuild and the coverage gate are both omitted rather than made warn-only.
-    expect(steps.map((step) => step.name)).toEqual(["fmt", "check", "clippy", "test"]);
+    expect(steps.map((step) => step.name)).toEqual([
+      "fmt",
+      "check",
+      "clippy-fix",
+      "clippy",
+      "test",
+    ]);
     expect(steps.find((step) => step.name === "tarpaulin")).toBeUndefined();
     expect(steps.find((step) => step.name === "coverage")).toBeUndefined();
   });
@@ -174,7 +191,13 @@ describe("language configs", () => {
     const config = createRustPlanConfig({ mode: "default" }, diff);
     const steps = config.toolchainSteps("/tmp/ws");
     // With auto-exempt, coverage is not gated -- tarpaulin and the gate are omitted
-    expect(steps.map((step) => step.name)).toEqual(["fmt", "check", "clippy", "test"]);
+    expect(steps.map((step) => step.name)).toEqual([
+      "fmt",
+      "check",
+      "clippy-fix",
+      "clippy",
+      "test",
+    ]);
     expect(steps.find((step) => step.name === "tarpaulin")).toBeUndefined();
     expect(steps.find((step) => step.name === "coverage")).toBeUndefined();
   });

@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createNixShellStep } from "./nix-shell-step";
+import { NIX_DEVELOP_PREFIX, createNixShellStep } from "./nix-shell-step";
 
 /** Minimal test event -- nix-shell step does not use context. */
 interface TestEvent {
@@ -21,6 +21,19 @@ function makeTempDir(): string {
   mkdirSync(dir, { recursive: true });
   return dir;
 }
+
+describe("NIX_DEVELOP_PREFIX", () => {
+  it("disables the warn-dirty warning before --command", () => {
+    expect(NIX_DEVELOP_PREFIX).toEqual([
+      "nix",
+      "develop",
+      "--option",
+      "warn-dirty",
+      "false",
+      "--command",
+    ]);
+  });
+});
 
 describe("createNixShellStep", () => {
   it("runs command directly when no flake.nix is present", async () => {

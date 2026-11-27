@@ -6,6 +6,20 @@ import type { PipelineContext, PipelineStep, StepResult } from "../pipeline-type
 import { type ShellStepOptions, createShellStep } from "./shell-step";
 
 /**
+ * Argv prefix for every `nix develop` invocation. `--option warn-dirty false`
+ * silences the dirty-git-tree warning that otherwise pollutes gate output on
+ * every mid-phase run.
+ */
+export const NIX_DEVELOP_PREFIX: readonly string[] = [
+  "nix",
+  "develop",
+  "--option",
+  "warn-dirty",
+  "false",
+  "--command",
+];
+
+/**
  * Creates a pipeline step that auto-detects a flake.nix in the working
  * directory and, if found, wraps the command in `nix develop --command`.
  * Falls back to running the command directly when no flake.nix is present.
@@ -32,9 +46,7 @@ export function createNixShellStep<TEvent = unknown>(
       const cwd = options?.cwd ?? process.cwd();
       const flakeExists = existsSync(join(cwd, "flake.nix"));
 
-      const resolvedCommand = flakeExists
-        ? (["nix", "develop", "--command", ...command] as const)
-        : command;
+      const resolvedCommand = flakeExists ? [...NIX_DEVELOP_PREFIX, ...command] : command;
 
       const delegate = createShellStep<TEvent>(name, resolvedCommand, options);
       return delegate.execute(ctx);

@@ -296,6 +296,25 @@ export function createRustPlanConfig(
           },
         ),
         createNixShellStep<AIRequestEvent>(
+          "clippy-fix",
+          rustGateCommand([
+            "cargo",
+            "clippy",
+            "--fix",
+            "--allow-dirty",
+            "--allow-staged",
+            "--no-deps",
+            "--workspace",
+            "--all-targets",
+          ]),
+          {
+            cwd: workspace,
+            timeoutMs: 600_000,
+            failOnNonZero: false,
+            onGateOutput,
+          },
+        ),
+        createNixShellStep<AIRequestEvent>(
           "clippy",
           rustGateCommand([
             "cargo",

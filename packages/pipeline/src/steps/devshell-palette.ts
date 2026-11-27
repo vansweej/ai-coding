@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Result } from "../pipeline-types";
+import { NIX_DEVELOP_PREFIX } from "./nix-shell-step";
 
 /** Options for configuring devShellPalette detection. */
 export interface DevShellPaletteOptions {
@@ -45,7 +46,7 @@ const DEFAULT_FLAKE_TIMEOUT_MS = 300_000;
  */
 async function warmDevShell(cwd: string, timeoutMs: number): Promise<void> {
   try {
-    const proc = Bun.spawn(["nix", "develop", "--command", "true"], {
+    const proc = Bun.spawn([...NIX_DEVELOP_PREFIX, "true"], {
       cwd,
       stdout: "ignore",
       stderr: "ignore",
@@ -119,7 +120,7 @@ export async function devShellPalette(
   const probeScript = `for t in ${candidateTools.map((t) => `"${t}"`).join(" ")}; do command -v "$t" >/dev/null 2>&1 && echo "$t"; done; exit 0`;
 
   const command = flakeExists
-    ? (["nix", "develop", "--command", "sh", "-c", probeScript] as const)
+    ? [...NIX_DEVELOP_PREFIX, "sh", "-c", probeScript]
     : (["sh", "-c", probeScript] as const);
 
   const proc = Bun.spawn(command as unknown as string[], {

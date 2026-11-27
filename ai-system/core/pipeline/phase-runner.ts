@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { $ } from "bun";
 
+import { NIX_DEVELOP_PREFIX } from "@ai-coding/pipeline";
 import type { PipelineContext, Result, StepResult } from "@ai-coding/pipeline";
 import type { AIRequestEvent } from "@ai-coding/shared";
 
@@ -503,7 +504,7 @@ export async function runPhase(
     if (touched.some((file) => file.endsWith(".rs"))) {
       const cargoMetadataArgs = ["cargo", "metadata", "--format-version", "1", "--no-deps"];
       const command = existsSync(join(options.workspace, "flake.nix"))
-        ? ["nix", "develop", "--command", ...cargoMetadataArgs]
+        ? [...NIX_DEVELOP_PREFIX, ...cargoMetadataArgs]
         : cargoMetadataArgs;
       const output = execFileSync(command[0], command.slice(1), {
         cwd: options.workspace,

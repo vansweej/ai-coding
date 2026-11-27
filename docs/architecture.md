@@ -371,6 +371,18 @@ the probe itself races an already-realized shell. This reduces how often the pro
 tool in the first place; the mapped-but-unavailable guard above is what guarantees correctness even
 when it still does.
 
+### Rust clippy autofix step and quiet nix develop
+
+The plan-cycle Rust config (`createRustPlanConfig`) always runs a
+non-gating `clippy-fix` step (`cargo clippy --fix --allow-dirty
+--allow-staged --no-deps --workspace --all-targets`, 600 s timeout,
+`failOnNonZero: false`) between `check` and the `clippy -D warnings` gate,
+so machine-applicable suggestions are applied before the gate judges. The
+interactive dev-cycle `RUST_CONFIG` is unchanged. Every `nix develop`
+invocation (`createNixShellStep`, the `devShellPalette` warm-up and probe,
+and the `cargo metadata` call in `phase-runner.ts`) uses the shared
+`NIX_DEVELOP_PREFIX`, which passes `--option warn-dirty false`.
+
 ### `PLAN_CONFIG_FACTORIES` registry
 
 `ai-system/core/pipeline/definitions/language-configs.ts` exports a `PlanConfigFactory` type —
@@ -379,7 +391,7 @@ factory:
 
 | Language | Toolchain | Coverage gate | `baselineCheck` |
 |----------|-----------|:---:|:---:|
-| `rust` | fmt → check → clippy → test → (if gated) tarpaulin → coverage | ✅ fatal when gated | — |
+| `rust` | fmt → check → clippy-fix (non-gating) → clippy → test → (if gated) tarpaulin → coverage | ✅ fatal when gated | — |
 | `typescript` | typecheck → lint → test | — | — |
 | `python` | format → lint → typecheck (warn-only) → test | — | — |
 | `cpp` | configure → build → test | — | — |
