@@ -71,7 +71,21 @@ const TRANSIENT_ERROR_NAMES: readonly string[] = [
   "ModelNotReadyException",
   "TimeoutError",
   "AbortError",
+  "EmptyCompletionError",
 ];
+
+/**
+ * Returned by a dispatcher when the provider answered successfully but the
+ * completion carried no usable text (no `choices` field, an empty `choices`
+ * array, or a message without text content). Observed to be transient in
+ * practice, so its name is in `TRANSIENT_ERROR_NAMES`.
+ */
+export class EmptyCompletionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmptyCompletionError";
+  }
+}
 
 /**
  * Extract an embedded HTTP status code from a message of the form

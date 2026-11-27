@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { classifyError } from "../../src/errors/classify-error";
+import { EmptyCompletionError, classifyError } from "../../src/errors/classify-error";
 
 describe("classifyError", () => {
   describe("transient cases", () => {
@@ -56,6 +56,14 @@ describe("classifyError", () => {
     it("classifies ETIMEDOUT as transient", () => {
       const result = classifyError(new Error("connect ETIMEDOUT"));
       expect(result.kind).toBe("transient");
+    });
+  });
+
+  describe("empty completion", () => {
+    it("classifies an EmptyCompletionError as transient", () => {
+      const result = classifyError(new EmptyCompletionError("Copilot returned no choices"));
+      expect(result.kind).toBe("transient");
+      expect(result.reason).toContain("EmptyCompletionError");
     });
   });
 

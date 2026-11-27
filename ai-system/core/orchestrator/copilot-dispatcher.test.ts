@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import type { DispatchRequest } from "@ai-coding/shared";
-import { classifyError } from "../../../src/errors/classify-error";
+import { EmptyCompletionError, classifyError } from "../../../src/errors/classify-error";
 import {
   ContentFilterError,
   CopilotDispatcher,
@@ -378,6 +378,67 @@ describe("CopilotDispatcher", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.message).toContain("no choices");
+    }
+  });
+
+  it("returns a transient EmptyCompletionError when choices is absent", async () => {
+    global.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({ usage: { prompt_tokens: 12, completion_tokens: 0 } }),
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    const result = await new CopilotDispatcher("test-token").dispatch({
+      model: "copilot/claude-sonnet-5",
+      prompt: "Say hello",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error instanceof EmptyCompletionError).toBe(true);
+      expect(result.error.message).toContain("no choices");
+      expect(result.error.message).toContain("prompt_tokens:12");
+      expect(classifyError(result.error).kind).toBe("transient");
+    }
+  });
+
+  it("names tool_calls when a text reply carries tool_calls but no text", async () => {
+    global.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { tool_calls: [] } }] }),
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    const result = await new CopilotDispatcher("test-token").dispatch({
+      model: "copilot/claude-sonnet-5",
+      prompt: "Say hello",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.name).toBe("EmptyCompletionError");
+      expect(result.error.message).toContain("no text content (tool_calls present)");
+    }
+  });
+
+  it("includes the prompt length in a non-ok error message", async () => {
+    global.fetch = (async () =>
+      ({
+        ok: false,
+        status: 422,
+        text: async () => "unprocessable",
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    const result = await new CopilotDispatcher("test-token").dispatch({
+      model: "copilot/claude-sonnet-5",
+      prompt: "Say hello",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("Copilot returned 422 (prompt 9 chars)");
     }
   });
 

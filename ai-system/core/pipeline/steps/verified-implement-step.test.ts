@@ -1070,6 +1070,12 @@ describe("isNonRetryableLogicError patch-response exemptions", () => {
     expect(isNonRetryableLogicError(error)).toBe(false);
   });
 
+  it("treats an EmptyCompletionError as retryable (classified transient)", () => {
+    const error = new Error("Copilot returned no choices");
+    error.name = "EmptyCompletionError";
+    expect(isNonRetryableLogicError(error)).toBe(false);
+  });
+
   it("treats an ordinary logic error as non-retryable", () => {
     // Classified as a logic error by the `unexpected` marker in the message
     // (classify-error.ts), NOT by the error name.

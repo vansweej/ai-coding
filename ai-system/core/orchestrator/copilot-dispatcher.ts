@@ -1,6 +1,7 @@
 import { PATCH_OPS_JSON_SCHEMA, PATCH_TOOL_NAME } from "@ai-coding/shared";
 import type { DispatchRequest, ModelDispatcher, PatchOp, Result } from "@ai-coding/shared";
 
+import { EmptyCompletionError } from "../../../src/errors/classify-error";
 import { parsePatchOps } from "./patch-contract";
 import { boundedPayload } from "./patch-parse-diagnostic";
 
@@ -26,7 +27,7 @@ export function toCopilotWireModel(modelId: string): string {
 
 interface CopilotChoice {
   readonly finish_reason?: string;
-  readonly message: {
+  readonly message?: {
     readonly content: string;
     readonly tool_calls?: readonly CopilotToolCall[];
   };
@@ -42,8 +43,15 @@ interface CopilotToolCall {
   };
 }
 
+/** Token usage block of an OpenAI-shaped chat completion, when present. */
+interface CopilotUsage {
+  readonly prompt_tokens?: number;
+  readonly completion_tokens?: number;
+}
+
 interface CopilotChatResponse {
-  readonly choices: readonly CopilotChoice[];
+  readonly choices?: readonly CopilotChoice[];
+  readonly usage?: CopilotUsage;
 }
 
 /** Thrown when Copilot stops a completion because its content filter tripped. */
@@ -80,6 +88,18 @@ function finishReasonError(finishReason: string | undefined): Error | undefined 
     );
   }
   return undefined;
+}
+
+/** Character length of the prompt actually sent (system plus user message). */
+function promptChars(request: DispatchRequest): number {
+  return request.prompt.length + (request.system?.length ?? 0);
+}
+
+/** Render a response's `usage` block for diagnostics. */
+function describeUsage(data: CopilotChatResponse): string {
+  const usage = data.usage;
+  if (usage === undefined) return "usage=unknown";
+  return `usage=prompt_tokens:${usage.prompt_tokens ?? "?"},completion_tokens:${usage.completion_tokens ?? "?"}`;
 }
 
 /** Dispatcher that sends prompts to GitHub Copilot's chat completions API. */
@@ -141,19 +161,31 @@ export class CopilotDispatcher implements ModelDispatcher {
       if (!response.ok) {
         return {
           ok: false,
-          error: new Error(`Copilot returned ${response.status}: ${await response.text()}`),
+          error: new Error(
+            `Copilot returned ${response.status} (prompt ${promptChars(request)} chars): ${await response.text()}`,
+          ),
         };
       }
 
       const data = (await response.json()) as CopilotChatResponse;
-      const finishError = finishReasonError(data.choices[0]?.finish_reason);
+      const firstChoice = data.choices?.[0];
+      const finishError = finishReasonError(firstChoice?.finish_reason);
       if (finishError !== undefined) {
         return { ok: false, error: finishError };
       }
-      const content = data.choices[0]?.message.content;
+      const content = firstChoice?.message?.content;
 
-      if (content === undefined) {
-        return { ok: false, error: new Error("Copilot returned no choices") };
+      if (typeof content !== "string") {
+        const what =
+          firstChoice?.message?.tool_calls !== undefined
+            ? "no text content (tool_calls present)"
+            : "no choices";
+        return {
+          ok: false,
+          error: new EmptyCompletionError(
+            `Copilot returned ${what} (finish_reason=${firstChoice?.finish_reason ?? "none"}, ${describeUsage(data)}, prompt ${promptChars(request)} chars)`,
+          ),
+        };
       }
 
       return { ok: true, value: content };
@@ -233,17 +265,20 @@ export class CopilotDispatcher implements ModelDispatcher {
       if (!response.ok) {
         return {
           ok: false,
-          error: new Error(`Copilot returned ${response.status}: ${await response.text()}`),
+          error: new Error(
+            `Copilot returned ${response.status} (prompt ${promptChars(request)} chars): ${await response.text()}`,
+          ),
         };
       }
 
       const data = (await response.json()) as CopilotChatResponse;
-      const finishError = finishReasonError(data.choices[0]?.finish_reason);
+      const firstChoice = data.choices?.[0];
+      const finishError = finishReasonError(firstChoice?.finish_reason);
       if (finishError !== undefined) {
         return { ok: false, error: finishError };
       }
 
-      const toolCall = data.choices[0]?.message.tool_calls?.find(
+      const toolCall = firstChoice?.message?.tool_calls?.find(
         (call) => call.function.name === PATCH_TOOL_NAME,
       );
 

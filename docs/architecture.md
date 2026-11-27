@@ -1464,6 +1464,21 @@ not content and that inner fence backtick counts must be reproduced exactly.
   seam and can be folded in later as a one-file mirror of the Anthropic
   implementation.
 
+### Empty completions are transient
+
+A provider reply that succeeds at the HTTP level but carries no usable text
+(no `choices` field, an empty `choices` array, or a message without text
+content) is returned as an `EmptyCompletionError`
+(`src/errors/classify-error.ts`). Its name is in the transient set of
+`classifyError`, so `orchestrate` retries it once with backoff and the
+verified-implement loop keeps it retry-eligible (local retry and escalation)
+instead of fail-fasting it as a logic error. The Copilot message says
+`no choices`, or `no text content (tool_calls present)` when the text reply
+carried only tool calls, and adds `finish_reason`, the `usage` token counts
+when present, and the prompt length in characters. Non-ok Copilot responses
+read `Copilot returned <status> (prompt <N> chars): <body>`. There is no
+separate consecutive-empty cap; retries stay within the existing budget.
+
 ### Verification status
 
 The dual path has been verified two ways so far:
