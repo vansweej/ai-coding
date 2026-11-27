@@ -317,6 +317,22 @@ export async function applyPatch(
             const tolerantResult = matchTolerantAnchor(currentContent, edit.search);
             if (tolerantResult.ok) {
               const { startOffset, endOffset } = tolerantResult.value;
+              const lost = unpreservedRegionLines(
+                currentContent.slice(startOffset, endOffset),
+                edit.search,
+                edit.replace,
+                edit.filePath,
+              );
+              if (lost.length > 0) {
+                return {
+                  ok: false,
+                  error: {
+                    filePath: edit.filePath,
+                    reason: "not-found",
+                    message: `Search anchor not found in "${edit.filePath}" (tolerant match would delete ${lost.length} unmatched line(s): ${lost[0]})`,
+                  },
+                };
+              }
               const splicedContent =
                 currentContent.slice(0, startOffset) +
                 edit.replace +
@@ -408,4 +424,101 @@ export async function applyPatch(
  */
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Extensions whose block comments use slash-star / star / star-slash lines. */
+const SLASH_BLOCK_COMMENT_EXTS: ReadonlySet<string> = new Set([
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".cxx",
+  ".hpp",
+  ".hh",
+  ".cs",
+  ".java",
+  ".kt",
+  ".kts",
+  ".scala",
+  ".swift",
+  ".go",
+  ".rs",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".css",
+  ".scss",
+  ".php",
+  ".dart",
+  ".zig",
+]);
+
+/** Extensions whose line comments start with a hash. */
+const HASH_COMMENT_EXTS: ReadonlySet<string> = new Set([
+  ".py",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".nix",
+  ".toml",
+  ".yaml",
+  ".yml",
+  ".rb",
+  ".jl",
+  ".pl",
+  ".r",
+  ".cmake",
+]);
+
+/** Extensions whose comments start with a double dash or a brace-dash pair. */
+const DASH_COMMENT_EXTS: ReadonlySet<string> = new Set([".hs", ".lhs", ".lua", ".sql", ".elm"]);
+
+/** Trim a line and collapse internal whitespace runs for comparison. */
+function comparableLine(line: string): string {
+  return line.trim().replace(/\s+/g, " ");
+}
+
+/** Whether a comparable line is a comment in the language implied by `filePath`. */
+function isCommentLine(key: string, filePath: string): boolean {
+  if (key.startsWith("//")) return true;
+  const dot = filePath.lastIndexOf(".");
+  const ext = dot >= 0 ? filePath.slice(dot).toLowerCase() : "";
+  if (SLASH_BLOCK_COMMENT_EXTS.has(ext)) {
+    if (key.startsWith("/*") || key.startsWith("* ") || key === "*/") return true;
+  }
+  if (HASH_COMMENT_EXTS.has(ext) && key.startsWith("#")) {
+    return !key.startsWith("#[") && !key.startsWith("#!");
+  }
+  if (DASH_COMMENT_EXTS.has(ext)) {
+    return key.startsWith("--") || key.startsWith("{-") || key.startsWith("-}");
+  }
+  return false;
+}
+
+/**
+ * Lines of a tolerant-match `region` that match no `search` line, are not
+ * comments for this file's language, and do not survive in `replace`.
+ * Splicing such a region would silently delete them, so the caller declines.
+ */
+function unpreservedRegionLines(
+  region: string,
+  search: string,
+  replace: string,
+  filePath: string,
+): string[] {
+  const searchLines = new Set(search.split("\n").map(comparableLine));
+  const replaceLines = new Set(replace.split("\n").map(comparableLine));
+  const lost: string[] = [];
+  for (const line of region.split("\n")) {
+    const key = comparableLine(line);
+    if (key === "" || searchLines.has(key) || replaceLines.has(key)) continue;
+    if (isCommentLine(key, filePath)) continue;
+    lost.push(key);
+  }
+  return lost;
 }

@@ -385,6 +385,73 @@ no end marker`;
   });
 });
 
+describe("parsePatch header normalisation", () => {
+  const FENCE = "`".repeat(3);
+  const block = (header: string): string =>
+    [header, "<<<<<<< SEARCH", "", "=======", "fn a() {}", ">>>>>>> REPLACE"].join("\n");
+
+  it("strips a fence glued to the path and never yields a fence directory", () => {
+    const result = parsePatch(block(`${FENCE}crates/x.rs`));
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Expected ok result");
+    expect(result.value[0]?.filePath).toBe("crates/x.rs");
+    expect(result.value[0]?.isCreate).toBe(true);
+  });
+
+  it("strips a fence with a language tag before the path", () => {
+    const result = parsePatch(block(`${FENCE}rust crates/x.rs`));
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Expected ok result");
+    expect(result.value[0]?.filePath).toBe("crates/x.rs");
+  });
+
+  it("strips a comment prefix and surrounding backticks", () => {
+    const commented = parsePatch(block("// src/a.ts"));
+    const ticked = parsePatch(block("`src/b.ts`"));
+    if (!commented.ok || !ticked.ok) throw new Error("Expected ok results");
+    expect(commented.value[0]?.filePath).toBe("src/a.ts");
+    expect(ticked.value[0]?.filePath).toBe("src/b.ts");
+  });
+
+  it("skips leading prose before the first block", () => {
+    const raw = ["Here is the patch:", "", block("src/a.ts")].join("\n");
+    const result = parsePatch(raw);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Expected ok result");
+    expect(result.value).toHaveLength(1);
+    expect(result.value[0]?.filePath).toBe("src/a.ts");
+  });
+
+  it("errors on prose between blocks, naming the line", () => {
+    const raw = [block("src/a.ts"), "Now the second file:", "", block("src/b.ts")].join("\n");
+    const result = parsePatch(raw);
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("Expected error result");
+    expect(result.error.message).toContain("is missing");
+    expect(result.error.message).toContain("Now the second file:");
+  });
+
+  it("errors on a header at the end of the response", () => {
+    const result = parsePatch([block("src/a.ts"), "src/b.ts"].join("\n"));
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("Expected error result");
+    expect(result.error.message).toContain("is missing SEARCH marker");
+    expect(result.error.message).toContain("src/b.ts");
+  });
+
+  it("rejects a header that still contains whitespace", () => {
+    const result = parsePatch(block("fix for src/a.ts"));
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("Expected error result");
+    expect(result.error.message).toContain("Invalid file-path header");
+  });
+
+  it("rejects a bare language-tag fence header", () => {
+    const result = parsePatch(block(`${FENCE}rust`));
+    expect(result.ok).toBe(false);
+  });
+});
+
 describe("stripEnclosingFence", () => {
   it("strips a fence with a language tag", () => {
     const raw = `\`\`\`bash

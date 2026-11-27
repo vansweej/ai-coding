@@ -1069,6 +1069,91 @@ describe("applyPatch", () => {
       expect(readFileSync(filePath, "utf8")).toBe(original);
     });
 
+    it("declines a tolerant match that would delete an unmatched non-comment line", async () => {
+      const filePath = join(tempDir, "lib.rs");
+      const original = "enum E {\n    A,\n    B,\n    C,\n}\n";
+      writeFileSync(filePath, original, "utf8");
+
+      const edits: PatchEdit[] = [
+        {
+          filePath: "lib.rs",
+          search: "    A,\n    C,",
+          replace: "    A,\n    C,\n    D,",
+          isCreate: false,
+          isMove: false,
+        },
+      ];
+
+      const result = await applyPatch(tempDir, edits, { tolerantAnchorMatch: true });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.reason).toBe("not-found");
+        expect(result.error.message).toContain("would delete 1 unmatched line(s): B,");
+      }
+      expect(readFileSync(filePath, "utf8")).toBe(original);
+    });
+
+    it("declines a tolerant match that would delete a Rust attribute line", async () => {
+      const filePath = join(tempDir, "attr.rs");
+      const original = "struct S;\n#[derive(Debug)]\nstruct T;\n";
+      writeFileSync(filePath, original, "utf8");
+
+      const edits: PatchEdit[] = [
+        {
+          filePath: "attr.rs",
+          search: "struct S;\nstruct T;",
+          replace: "struct S;\nstruct T;\nstruct U;",
+          isCreate: false,
+          isMove: false,
+        },
+      ];
+
+      const result = await applyPatch(tempDir, edits, { tolerantAnchorMatch: true });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.message).toContain("#[derive(Debug)]");
+      }
+      expect(readFileSync(filePath, "utf8")).toBe(original);
+    });
+
+    it("still absorbs a hash comment line in a Python file", async () => {
+      const filePath = join(tempDir, "mod.py");
+      writeFileSync(filePath, "def f():\n    # comment\n    return 1\n", "utf8");
+
+      const edits: PatchEdit[] = [
+        {
+          filePath: "mod.py",
+          search: "def f():\n    return 1",
+          replace: "def f():\n    return 2",
+          isCreate: false,
+          isMove: false,
+        },
+      ];
+
+      const result = await applyPatch(tempDir, edits, { tolerantAnchorMatch: true });
+      expect(result.ok).toBe(true);
+      expect(readFileSync(filePath, "utf8")).toBe("def f():\n    return 2\n");
+    });
+
+    it("allows a tolerant match whose absorbed line survives in the replacement", async () => {
+      const filePath = join(tempDir, "keep.rs");
+      writeFileSync(filePath, "enum E {\n    A,\n    B,\n    C,\n}\n", "utf8");
+
+      const edits: PatchEdit[] = [
+        {
+          filePath: "keep.rs",
+          search: "    A,\n    C,",
+          replace: "    A,\n    B,\n    C,\n    D,",
+          isCreate: false,
+          isMove: false,
+        },
+      ];
+
+      const result = await applyPatch(tempDir, edits, { tolerantAnchorMatch: true });
+      expect(result.ok).toBe(true);
+      expect(readFileSync(filePath, "utf8")).toBe("enum E {\n    A,\n    B,\n    C,\n    D,\n}\n");
+    });
+
     it("indentation-significant rejection: differing leading indentation fails closed, bytes unchanged", async () => {
       const filePath = join(tempDir, "script.py");
       const original = "if True:\n    print('hello')\n";

@@ -1370,6 +1370,20 @@ apply failure on certain batch shapes). See
 indentation-preserving, fail-closed tolerant anchor matcher (mitigation (5)
 above) and the per-iteration fresh-read invariant it depends on.
 
+### Patch header normalisation and the tolerant-match deletion guard
+
+`parsePatch` skips prose only before the first block; after a block has been
+parsed, a line not directly followed by a `<<<<<<< SEARCH` or
+`<<<<<<< MOVE` marker is a missing-marker parse error that names the line.
+`normalizePatchHeader` strips a leading code fence with an optional language
+tag, a leading `//`, `#` or `--` comment prefix, and surrounding backticks
+from the line directly before a marker. A header that is empty, a bare
+language tag, or still contains a backtick or whitespace is a retryable parse
+error, so a fence-glued header can never create a directory named after the
+fence. On the structured path, a tolerant anchor match that would delete a
+line absent from the replacement is declined unless that line is a comment
+for the file's language (see ADR 0005, amendment).
+
 ### Observable structured-patch fallback (`patch-path` progress event)
 
 Every non-error outcome of `tryStructuredPhase` (declined or applied) is now

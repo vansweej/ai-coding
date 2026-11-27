@@ -127,6 +127,44 @@ export function stripStrayFences(raw: string): string {
 }
 
 /**
+ * Normalize a SEARCH/REPLACE or MOVE header line to a bare repo-relative path.
+ *
+ * Strips, in order: a leading code fence (three or more backticks) with an
+ * optional language tag, a leading `//`, `#` or `--` comment prefix, and
+ * surrounding backticks. A header that is empty afterwards, that was only a
+ * language tag after a fence, or that still contains a backtick or whitespace
+ * is rejected with a retryable parse-error message instead of being used as a
+ * path.
+ *
+ * @param raw - The header line exactly as it appeared before the marker.
+ * @returns The bare path, or an error message.
+ */
+export function normalizePatchHeader(
+  raw: string,
+): { ok: true; value: string } | { ok: false; error: string } {
+  let header = raw.trim();
+  const fence = /^`{3,}(.*)$/.exec(header);
+  if (fence !== null) {
+    const tokens = fence[1]
+      .trim()
+      .split(/\s+/)
+      .filter((token) => token !== "");
+    const last = tokens[tokens.length - 1] ?? "";
+    const isBareTag = tokens.length === 1 && !last.includes("/") && !last.includes(".");
+    header = isBareTag ? "" : last;
+  }
+  header = header.replace(/^(?:\/\/|#|--)\s*/, "");
+  header = header.replace(/^`+/, "").replace(/`+$/, "").trim();
+  if (header === "" || /[`\s]/.test(header)) {
+    return {
+      ok: false,
+      error: `Invalid file-path header "${raw.trim()}": the line immediately before the marker must be a bare repo-relative path`,
+    };
+  }
+  return { ok: true, value: header };
+}
+
+/**
  * Error details when patch parsing fails.
  */
 export interface PatchParseError {
@@ -216,8 +254,25 @@ export function parsePatch(
       };
     }
 
+    // Leading prose before the FIRST block is skipped. After a block has been
+    // parsed, a line not directly followed by a marker falls through to the
+    // missing-marker errors below, which name the offending line.
+    const nextLine = lines[i + 1];
+    const nextIsMarker = nextLine === "<<<<<<< SEARCH" || nextLine === "<<<<<<< MOVE";
+    if (!nextIsMarker && nextLine !== undefined && edits.length === 0) {
+      i++;
+      continue;
+    }
+
     // This line is the file path (or, for a MOVE block, the source path)
-    const filePath = line.trim();
+    let filePath = line.trim();
+    if (nextIsMarker) {
+      const header = normalizePatchHeader(line);
+      if (!header.ok) {
+        return { ok: false, error: { message: header.error, fragment: line } };
+      }
+      filePath = header.value;
+    }
     i++;
 
     // Expect either <<<<<<< SEARCH or <<<<<<< MOVE

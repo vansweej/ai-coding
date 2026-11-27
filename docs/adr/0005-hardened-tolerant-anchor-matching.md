@@ -165,6 +165,26 @@ now fires on the FINAL failure path only — after the tolerant matcher (if
 attempted) has also declined, including on an `ambiguous` decline, so an
 ambiguous rejection is equally diagnosable.
 
+## Amendment: tolerant matches must not delete unmatched lines
+
+The blank-line boundary alone let a paraphrased anchor such as `A,` then `C,`
+absorb an on-disk `B,` between its lines and silently delete it on splice.
+`applyPatch` (not the matcher, which still hardcodes no comment tokens) now
+checks the matched region before splicing: every region line that matches no
+`search` line must appear (trimmed, whitespace-collapsed) in `edit.replace` or
+be a comment line for the file's language, decided by extension:
+
+- `//` is a comment in every file.
+- `/*`, lines starting with `* `, and `*/` count only for C-family, JS/TS,
+  Rust, Go, Java, Kotlin, Scala, Swift, C#, CSS, PHP, Dart and Zig files.
+- `#` counts only for `.py .sh .bash .zsh .nix .toml .yaml .yml .rb .jl .pl
+  .r .cmake`, and never when followed by `[` or `!` (so a Rust or Python
+  attribute or shebang is code).
+- `--`, `{-` and `-}` count only for `.hs .lhs .lua .sql .elm`.
+
+Otherwise the edit is declined as `not-found` with the message
+`tolerant match would delete N unmatched line(s): <first>`.
+
 ## Consequences
 
 **Easier / more robust:**
