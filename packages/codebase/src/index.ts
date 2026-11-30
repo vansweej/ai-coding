@@ -19,7 +19,8 @@ export { IGNORE_FILE, KEEP_FILE, loadMatcher, readPatterns } from "./discovery/p
 
 // Chunking
 export { fallbackChunk } from "./chunking/fallback-chunker";
-export { chunkFile } from "./chunking/code-chunker";
+export { chunkFile, chunkFileDetailed } from "./chunking/code-chunker";
+export type { ChunkOutcome, ChunkStrategy } from "./chunking/code-chunker";
 export { extractChunks } from "./chunking/node-extractors";
 export {
   ParserPool,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import type { Tree } from "web-tree-sitter";
 
-import { chunkFile } from "./code-chunker";
-import type { ParserPool } from "./parser-pool";
+import { chunkFile, chunkFileDetailed } from "./code-chunker";
+import { type ParserPool, TreeSitterRuntimeError } from "./parser-pool";
 
 // ── mock helpers ──────────────────────────────────────────────────────────────
 
@@ -202,5 +202,71 @@ describe("chunkFile — metadata", () => {
     const chunks = await chunkFile(pool, REPO_ID, FILE_PATH, multi, null);
     const indices = chunks.map((c) => c.chunkIndex);
     expect(indices).toEqual([...Array(chunks.length).keys()]);
+  });
+});
+
+describe("chunkFile - runtime failures", () => {
+  it("propagates TreeSitterRuntimeError instead of falling back", async () => {
+    const pool = mockPool({
+      hasGrammar: () => true,
+      getParser: async () => {
+        throw new TreeSitterRuntimeError("runtime wasm missing");
+      },
+    });
+    await expect(chunkFile(pool, REPO_ID, FILE_PATH, SOURCE, "typescript")).rejects.toThrow(
+      TreeSitterRuntimeError,
+    );
+  });
+});
+
+describe("chunkFileDetailed - strategy", () => {
+  it("reports tree-sitter when the AST produces chunks", async () => {
+    const pool = mockPool({
+      hasGrammar: () => true,
+      getParser: async () => ({ parse: (src: string) => treeWithFunction(src) }),
+    });
+    const outcome = await chunkFileDetailed(pool, REPO_ID, FILE_PATH, SOURCE, "typescript");
+    expect(outcome.strategy).toBe("tree-sitter");
+  });
+
+  it("reports fallback for an unknown language", async () => {
+    const outcome = await chunkFileDetailed(mockPool({}), REPO_ID, FILE_PATH, SOURCE, null);
+    expect(outcome.strategy).toBe("fallback");
+  });
+
+  it("reports fallback when the grammar is not installed", async () => {
+    const pool = mockPool({ hasGrammar: () => false });
+    const outcome = await chunkFileDetailed(pool, REPO_ID, FILE_PATH, SOURCE, "typescript");
+    expect(outcome.strategy).toBe("fallback");
+  });
+
+  it("reports fallback when the AST walk yields zero chunks", async () => {
+    const pool = mockPool({
+      hasGrammar: () => true,
+      getParser: async () => ({ parse: () => emptyTree() }),
+    });
+    const outcome = await chunkFileDetailed(pool, REPO_ID, FILE_PATH, SOURCE, "typescript");
+    expect(outcome.strategy).toBe("fallback");
+  });
+
+  it("reports degraded when the grammar fails to load", async () => {
+    const pool = mockPool({
+      hasGrammar: () => true,
+      getParser: async () => {
+        throw new Error("bad grammar wasm");
+      },
+    });
+    const outcome = await chunkFileDetailed(pool, REPO_ID, FILE_PATH, SOURCE, "typescript");
+    expect(outcome.strategy).toBe("degraded");
+    expect(outcome.chunks.length).toBeGreaterThan(0);
+  });
+
+  it("reports degraded when parse returns null", async () => {
+    const pool = mockPool({
+      hasGrammar: () => true,
+      getParser: async () => ({ parse: () => null }),
+    });
+    const outcome = await chunkFileDetailed(pool, REPO_ID, FILE_PATH, SOURCE, "typescript");
+    expect(outcome.strategy).toBe("degraded");
   });
 });

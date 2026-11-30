@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { Embedder, EmbeddingResult } from "@ai-coding/embeddings";
 
-import type { ParserPool } from "../chunking/parser-pool";
+import { type ParserPool, TreeSitterRuntimeError } from "../chunking/parser-pool";
 import { indexCodebase } from "../indexer/index-codebase";
 import { CodebaseStore } from "../store/codebase-store";
 import { CodebaseBackend } from "./codebase-backend";
@@ -118,6 +118,29 @@ describe("CodebaseBackend.search()", () => {
   async function warmUp(dir: string): Promise<void> {
     await indexCodebase(embedder, store, pool, realpathSync(dir), { ttlDays: 3650 });
   }
+
+  it("searches the existing index when refresh hits a tree-sitter runtime failure", async () => {
+    await createFile(repoDir, "src/main.ts", "export const greet = () => 'hello';\n");
+    await warmUp(repoDir);
+    await writeFile(join(repoDir, "src/main.ts"), "export const greet = () => 'changed';\n");
+    const rowsBefore = await store.countRows();
+    const brokenRuntime = {
+      hasGrammar: () => true,
+      getParser: async () => {
+        throw new TreeSitterRuntimeError("runtime wasm missing");
+      },
+      grammarPath: (lang: string) => `/no/grammars/tree-sitter-${lang}.wasm`,
+    } as unknown as ParserPool;
+
+    const backend = new CodebaseBackend(embedder, store, brokenRuntime);
+    const result = await backend.search("greeting", repoDir, { refresh: true });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.length).toBeGreaterThan(0);
+    }
+    expect(await store.countRows()).toBe(rowsBefore);
+  });
 
   it("returns results after indexing a file (refresh=true)", async () => {
     await createFile(repoDir, "src/main.ts", "export const greet = () => 'hello';\n");

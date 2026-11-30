@@ -27,7 +27,7 @@ import { resolve } from "node:path";
 
 import { OllamaEmbedder, isOllamaReachable } from "@ai-coding/embeddings";
 
-import { DEFAULT_GRAMMARS_DIR, ParserPool } from "../chunking/parser-pool";
+import { DEFAULT_GRAMMARS_DIR, ParserPool, TreeSitterRuntimeError } from "../chunking/parser-pool";
 import { CodebaseStore, DEFAULT_CODEBASE_DB_PATH, DEFAULT_TTL_DAYS } from "../store/codebase-store";
 import { TotalExclusionError, indexCodebase } from "./index-codebase";
 import { purgeDeadRepos, purgeRepo } from "./purge";
@@ -197,6 +197,22 @@ try {
     }
   }
 
+  if (result.indexed.length > 0) {
+    const mix = `${result.treeSitterCount} tree-sitter, ${result.fallbackCount} fallback, ${result.degraded.length} degraded`;
+    console.log(
+      `\nChunking (${result.indexed.length} file(s)): ${mix}; ${result.embeddedChunkCount} chunk(s) embedded`,
+    );
+  }
+
+  if (result.degraded.length > 0) {
+    console.log(
+      `\nWARN: ${result.degraded.length} file(s) have an installed grammar but fell back to paragraph chunks:`,
+    );
+    for (const f of result.degraded) {
+      console.log(`    - ${f}`);
+    }
+  }
+
   if (
     result.indexed.length === 0 &&
     result.skipped.length === 0 &&
@@ -211,6 +227,12 @@ try {
   if (err instanceof TotalExclusionError) {
     console.error(`❌  ${err.message}`);
     console.error("    Nothing was indexed. The database was not touched.");
+  } else if (err instanceof TreeSitterRuntimeError) {
+    console.error(`ERROR: ${err.message}`);
+    console.error(
+      "    Indexing aborted before any row or meta write; existing chunks are untouched.",
+    );
+    console.error("    See docs/codebase-indexer.md Troubleshooting (TreeSitterRuntimeError).");
   } else {
     console.error("❌  Indexing failed:", err instanceof Error ? err.message : String(err));
   }

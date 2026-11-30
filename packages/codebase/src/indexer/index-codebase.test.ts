@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Embedder, EmbeddingResult } from "@ai-coding/embeddings";
 
-import type { ParserPool } from "../chunking/parser-pool";
+import { type ParserPool, TreeSitterRuntimeError } from "../chunking/parser-pool";
 import { CodebaseStore } from "../store/codebase-store";
 import { TotalExclusionError, indexCodebase } from "./index-codebase";
 
@@ -32,6 +32,28 @@ function noGrammarPool(): ParserPool {
     hasGrammar: () => false,
     getParser: async () => {
       throw new Error("no grammar installed");
+    },
+    grammarPath: (lang: string) => `/no/grammars/tree-sitter-${lang}.wasm`,
+  } as unknown as ParserPool;
+}
+
+/** Mock ParserPool whose core tree-sitter runtime cannot start (environment defect). */
+function brokenRuntimePool(): ParserPool {
+  return {
+    hasGrammar: () => true,
+    getParser: async () => {
+      throw new TreeSitterRuntimeError("runtime wasm missing");
+    },
+    grammarPath: (lang: string) => `/no/grammars/tree-sitter-${lang}.wasm`,
+  } as unknown as ParserPool;
+}
+
+/** Mock ParserPool with a TypeScript grammar that fails to load (per-file degradation). */
+function brokenGrammarPool(): ParserPool {
+  return {
+    hasGrammar: (lang: string) => lang === "typescript",
+    getParser: async () => {
+      throw new Error("bad grammar wasm");
     },
     grammarPath: (lang: string) => `/no/grammars/tree-sitter-${lang}.wasm`,
   } as unknown as ParserPool;
@@ -414,6 +436,36 @@ describe("indexCodebase", () => {
 
     expect(result.oversized).toContain("big.h");
     expect(result.indexed).not.toContain("big.h");
+  });
+
+  it("aborts on a tree-sitter runtime failure without touching rows or meta", async () => {
+    await createFile(repoDir, "src/main.ts", "const x = 1;\n");
+    await indexCodebase(embedder, store, pool, repoDir, { metaPath, ttlDays: 3650 });
+    const rowsBefore = await store.countRows();
+    const metaBefore = await readFile(metaPath, "utf8");
+
+    await writeFile(join(repoDir, "src/main.ts"), "const x = 2;\n");
+    await expect(
+      indexCodebase(embedder, store, brokenRuntimePool(), repoDir, { metaPath, ttlDays: 3650 }),
+    ).rejects.toThrow(TreeSitterRuntimeError);
+
+    expect(await store.countRows()).toBe(rowsBefore);
+    expect(await readFile(metaPath, "utf8")).toBe(metaBefore);
+  });
+
+  it("reports fallback, degraded and embedded-chunk counts", async () => {
+    await createFile(repoDir, "README.md", "# Title\n\nSome text.\n");
+    await createFile(repoDir, "src/main.ts", "const x = 1;\n");
+
+    const result = await indexCodebase(embedder, store, brokenGrammarPool(), repoDir, {
+      metaPath,
+      ttlDays: 3650,
+    });
+
+    expect(result.treeSitterCount).toBe(0);
+    expect(result.fallbackCount).toBe(1);
+    expect(result.degraded).toEqual(["src/main.ts"]);
+    expect(result.embeddedChunkCount).toBeGreaterThan(1);
   });
 
   // ── error propagation ────────────────────────────────────────────────────────

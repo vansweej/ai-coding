@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 
 import type { Embedder } from "@ai-coding/embeddings";
 
-import type { ParserPool } from "../chunking/parser-pool";
+import { type ParserPool, TreeSitterRuntimeError } from "../chunking/parser-pool";
 import { indexCodebase } from "../indexer/index-codebase";
 import type { CodebaseStore } from "../store/codebase-store";
 import type { NoIndex, Result } from "./retrieval-result";
@@ -117,9 +117,7 @@ export class CodebaseBackend {
       if (refresh) {
         // Incremental re-index — only changed files are re-embedded.
         // TTL is set high so no freshly indexed rows are purged.
-        await indexCodebase(this.embedder, this.store, this.pool, canonicalRepo, {
-          ttlDays: 3650,
-        });
+        await this.refreshOrWarn(canonicalRepo);
       } else {
         await this.store.open();
       }
@@ -153,5 +151,26 @@ export class CodebaseBackend {
         score: 1 - r._distance,
       })),
     );
+  }
+
+  /**
+   * Incremental refresh that never blocks search on a broken tree-sitter runtime.
+   *
+   * A {@link TreeSitterRuntimeError} is raised inside the per-file loop, after
+   * `indexCodebase` has opened the store and before any row or meta write, so
+   * the existing index is intact and already open; search proceeds against it
+   * and the defect is reported on stderr. Every other error still propagates.
+   */
+  private async refreshOrWarn(canonicalRepo: string): Promise<void> {
+    try {
+      await indexCodebase(this.embedder, this.store, this.pool, canonicalRepo, {
+        ttlDays: 3650,
+      });
+    } catch (err) {
+      if (!(err instanceof TreeSitterRuntimeError)) {
+        throw err;
+      }
+      console.warn(`WARN: index refresh skipped, searching the existing index: ${err.message}`);
+    }
   }
 }

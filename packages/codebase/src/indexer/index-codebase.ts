@@ -1,7 +1,7 @@
 import type { Embedder } from "@ai-coding/embeddings";
 
 import { realpathSync } from "node:fs";
-import { chunkFile } from "../chunking/code-chunker";
+import { chunkFileDetailed } from "../chunking/code-chunker";
 import type { ParserPool } from "../chunking/parser-pool";
 import { detectLanguage } from "../discovery/detect-language";
 
@@ -114,6 +114,14 @@ export interface IndexCodebaseResult {
   readonly staleBefore: string;
   /** Repo IDs whose root directory no longer exists on disk and were purged. */
   readonly deadRepos: readonly string[];
+  /** Re-indexed files chunked by tree-sitter. */
+  readonly treeSitterCount: number;
+  /** Re-indexed files chunked by the fallback splitter by design (no grammar, unknown language, zero AST chunks). */
+  readonly fallbackCount: number;
+  /** Re-indexed files that HAVE an installed grammar but fell back after a grammar-load or parse failure. */
+  readonly degraded: readonly string[];
+  /** Total chunks embedded and written in this run. */
+  readonly embeddedChunkCount: number;
 }
 
 // ── internal meta types ───────────────────────────────────────────────────────
@@ -157,6 +165,7 @@ interface GlobalMeta {
  * @param repoPath - Absolute path to the repository root (becomes `repoId`).
  * @param options  - Optional overrides.
  * @throws If `repoPath` is not a git repository (propagated from `discoverFiles`).
+ * @throws {TreeSitterRuntimeError} If the tree-sitter runtime cannot be initialised (before any row or meta write; the store table may already have been opened or created).
  */
 export async function indexCodebase(
   embedder: Embedder,
@@ -205,6 +214,10 @@ export async function indexCodebase(
   const indexed: string[] = [];
   const skipped: string[] = [];
   const oversized: string[] = [];
+  const degraded: string[] = [];
+  let treeSitterCount = 0;
+  let fallbackCount = 0;
+  let embeddedChunkCount = 0;
   const newFileHashes: Record<string, string> = {};
   const pendingUpserts: Parameters<CodebaseStore["upsertFiles"]>[0][number][] = [];
 
@@ -237,7 +250,18 @@ export async function indexCodebase(
 
     // Chunk → embed → queue for one bulk store write after discovery.
     const language = detectLanguage(filePath);
-    const chunks = await chunkFile(pool, repoId, filePath, content, language);
+    // A TreeSitterRuntimeError propagates from here. That is safe by design:
+    // every row write (upsertFiles, deletes, touch, purge) and the meta write
+    // happen AFTER this loop, so an aborted run leaves rows and meta untouched.
+    const { chunks, strategy } = await chunkFileDetailed(pool, repoId, filePath, content, language);
+    if (strategy === "tree-sitter") {
+      treeSitterCount += 1;
+    } else if (strategy === "degraded") {
+      degraded.push(filePath);
+    } else {
+      fallbackCount += 1;
+    }
+    embeddedChunkCount += chunks.length;
     const embeddings = await embedder.embedBatch(chunks.map((c) => c.text));
     pendingUpserts.push({ repoId, filePath, chunks, embeddings });
 
@@ -290,6 +314,10 @@ export async function indexCodebase(
     keepPatterns,
     staleBefore: purgeResult.staleBefore,
     deadRepos: purgeResult.deadRepos,
+    treeSitterCount,
+    fallbackCount,
+    degraded,
+    embeddedChunkCount,
   };
 }
 

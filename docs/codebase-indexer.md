@@ -350,6 +350,17 @@ as a single chunk instead.
 Each source file passes through `chunkFile()`, which routes to tree-sitter or
 the fallback chunker depending on whether a grammar `.wasm` is installed.
 
+If the core `web-tree-sitter` runtime itself cannot be initialised (a broken
+install, not a per-file condition), `chunkFile()` throws
+`TreeSitterRuntimeError` instead of falling back. The indexer then aborts
+before any row or meta write, so a broken deployment can never replace AST
+chunks with fallback chunks; the retrieval backend skips its refresh and
+searches the existing index (stderr `WARN:`). Files with an installed grammar
+that still fall back (grammar load error, parse cancelled) are reported as
+`degraded` in `IndexCodebaseResult` and listed by the CLI under a `WARN:` line
+(exit 0); the CLI `Chunking (...)` summary also prints the strategy mix and the
+number of embedded chunks.
+
 ```mermaid
 flowchart TD
     A[Source file] --> B{detectLanguage\nextension → grammar name}
@@ -858,6 +869,20 @@ index-codebase /path/to/repo --force
 ```bash
 index-codebase /path/to/repo --max-file-bytes 10000
 ```
+
+### `TreeSitterRuntimeError: tree-sitter runtime wasm not found`
+
+The core `tree-sitter.wasm` shipped with `web-tree-sitter` could not be
+resolved or initialised. Indexing aborts (exit 1) before any row or meta write.
+
+```bash
+ls "$AI_CODING_MONOREPO/node_modules/web-tree-sitter/tree-sitter.wasm"
+```
+
+Files indexed while an older build silently degraded keep their fallback
+chunks, because their hashes were recorded. Re-chunk them with
+`index-codebase <repo> --force --ttl 3650` (repo path first; do not interrupt
+a `--force` run, and rerun it if it was interrupted).
 
 ### `Grammar not found for language "typescript": ...`
 
