@@ -613,7 +613,7 @@ bun run index-codebase <repo-path> [options]
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--force` | off | Re-index all files, bypassing the hash check |
+| `--force` | off | Re-index all files of this repo, bypassing the hash check. Other repos' staleness hashes are preserved and deleted files are still removed. Put the repo path first (`index-codebase <repo> --force`); a flags-first call through the wrapper indexes the current directory. Do not interrupt a forced run |
 | `--max-file-bytes <n>` | `100000` | Skip files larger than this many bytes (size check uses `file.size`, not char count) |
 | `--exclude <glob>` | — | Gitignore-syntax pattern to exclude from vectorization, on top of `.ai-coding-ignore`. Repeatable |
 | `--purge-only` | off | Run dead-repo purge only; no indexing or TTL sweep. Does not require Ollama |

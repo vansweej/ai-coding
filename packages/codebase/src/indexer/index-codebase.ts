@@ -157,7 +157,9 @@ interface GlobalMeta {
  * run only files whose hash changed are re-embedded — unchanged files are
  * skipped and their existing store rows are preserved.
  *
- * Pass `force: true` to bypass the hash check and re-index everything.
+ * Pass `force: true` to bypass the hash check and re-index everything. Other
+ * repos' entries in the shared meta file are preserved, and files deleted
+ * since the last run are still removed from the store.
  *
  * @param embedder - Embedder used to produce chunk vectors.
  * @param store    - LanceDB store (opened here if not yet open).
@@ -178,8 +180,10 @@ export async function indexCodebase(
   const metaPath = options.metaPath ?? `${store.dbPath}.meta.json`;
   const repoId = realpathSync(repoPath);
 
-  // Load existing meta (empty on first run or when force=true)
-  const globalMeta: GlobalMeta = force ? { repos: {} } : await loadGlobalMeta(metaPath);
+  // Always load the existing meta: `force` only bypasses the per-file hash
+  // check below. Starting from an empty meta would drop every OTHER repo's
+  // hashes on write-back and lose deleted-file detection for this repo.
+  const globalMeta: GlobalMeta = await loadGlobalMeta(metaPath);
   const existingRepoMeta: RepoMeta = globalMeta.repos[repoId] ?? {
     lastIndexedAt: "",
     fileHashes: {},

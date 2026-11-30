@@ -468,6 +468,42 @@ describe("indexCodebase", () => {
     expect(result.embeddedChunkCount).toBeGreaterThan(1);
   });
 
+  it("force=true keeps other repos' staleness hashes in the shared meta", async () => {
+    const otherRepo = await mkdtemp(join(tmpdir(), "index-codebase-other-"));
+    try {
+      await initGitRepo(otherRepo);
+      await createFile(otherRepo, "lib.ts", "export const y = 1;\n");
+      await createFile(repoDir, "src/main.ts", "const x = 1;\n");
+      await indexCodebase(embedder, store, pool, otherRepo, { metaPath, ttlDays: 3650 });
+      await indexCodebase(embedder, store, pool, repoDir, { metaPath, ttlDays: 3650, force: true });
+
+      const otherRun = await indexCodebase(embedder, store, pool, otherRepo, {
+        metaPath,
+        ttlDays: 3650,
+      });
+
+      expect(otherRun.skipped).toContain("lib.ts");
+      expect(otherRun.indexed).toHaveLength(0);
+    } finally {
+      await rm(otherRepo, { recursive: true, force: true });
+    }
+  });
+
+  it("force=true still removes rows for files deleted since the last run", async () => {
+    await createFile(repoDir, "src/keep.ts", "export const keep = true;\n");
+    await createFile(repoDir, "src/gone.ts", "export const gone = true;\n");
+    await indexCodebase(embedder, store, pool, repoDir, { metaPath, ttlDays: 3650 });
+    await unlink(join(repoDir, "src/gone.ts"));
+
+    const result = await indexCodebase(embedder, store, pool, repoDir, {
+      metaPath,
+      ttlDays: 3650,
+      force: true,
+    });
+
+    expect(result.deleted).toEqual(["src/gone.ts"]);
+  });
+
   // ── error propagation ────────────────────────────────────────────────────────
 
   it("throws when repoPath is not a git repository", async () => {
