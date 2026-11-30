@@ -5,7 +5,15 @@ import { homedir } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { DEFAULT_GRAMMARS_DIR, ParserPool } from "./parser-pool";
+import { existsSync } from "node:fs";
+
+import {
+  DEFAULT_GRAMMARS_DIR,
+  ParserPool,
+  TREE_SITTER_WASM_SPECIFIER,
+  TreeSitterRuntimeError,
+  resolveTreeSitterWasm,
+} from "./parser-pool";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -158,5 +166,89 @@ describe("ParserPool.getParser()", () => {
     const pool = new ParserPool(tmpDir);
     expect(pool.hasGrammar("typescript")).toBe(false);
     expect(pool.hasGrammar("typescript")).toBe(false); // idempotent
+  });
+});
+
+describe("resolveTreeSitterWasm()", () => {
+  it("resolves the installed runtime wasm to an existing absolute file", () => {
+    const result = resolveTreeSitterWasm();
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.endsWith("tree-sitter.wasm")).toBe(true);
+      expect(existsSync(result.value)).toBe(true);
+    }
+  });
+
+  it("converts a file URL from the resolver into a filesystem path", () => {
+    const result = resolveTreeSitterWasm(
+      () => "file:///opt/pkg/web-tree-sitter/tree-sitter.wasm",
+      () => true,
+    );
+    expect(result).toEqual({ ok: true, value: "/opt/pkg/web-tree-sitter/tree-sitter.wasm" });
+  });
+
+  it("falls back to the wasm next to the package entry when the subpath does not resolve", () => {
+    const result = resolveTreeSitterWasm(
+      (specifier) => {
+        if (specifier === TREE_SITTER_WASM_SPECIFIER) {
+          throw new Error("subpath not exported");
+        }
+        return "/opt/pkg/web-tree-sitter/tree-sitter.js";
+      },
+      () => true,
+    );
+    expect(result).toEqual({ ok: true, value: "/opt/pkg/web-tree-sitter/tree-sitter.wasm" });
+  });
+
+  it("returns a TreeSitterRuntimeError listing the candidates when none exists", () => {
+    const result = resolveTreeSitterWasm(
+      () => "/missing/web-tree-sitter/tree-sitter.wasm",
+      () => false,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toBeInstanceOf(TreeSitterRuntimeError);
+      expect(result.error.message).toContain("/missing/web-tree-sitter/tree-sitter.wasm (missing)");
+    }
+  });
+
+  it("reports resolver exceptions instead of throwing", () => {
+    const result = resolveTreeSitterWasm(
+      () => {
+        throw new Error("Cannot find package");
+      },
+      () => true,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("Cannot find package");
+    }
+  });
+});
+
+describe("ParserPool.initRuntime()", () => {
+  it("initialises the real runtime from the installed package layout", async () => {
+    const pool = new ParserPool("/nonexistent-grammars");
+    const runtime = await pool.initRuntime();
+    expect(runtime.ok).toBe(true);
+  }, 15_000);
+
+  it("makes getParser reject with TreeSitterRuntimeError when the runtime is missing", async () => {
+    const pool = new ParserPool("/nonexistent-grammars", () => ({
+      ok: false,
+      error: new TreeSitterRuntimeError("simulated missing runtime"),
+    }));
+    await expect(pool.getParser("typescript")).rejects.toThrow(TreeSitterRuntimeError);
+  });
+
+  it("caches a failed initialisation instead of retrying per call", async () => {
+    let calls = 0;
+    const pool = new ParserPool("/nonexistent-grammars", () => {
+      calls += 1;
+      return { ok: false, error: new TreeSitterRuntimeError("simulated missing runtime") };
+    });
+    await expect(pool.getParser("typescript")).rejects.toThrow("simulated missing runtime");
+    await expect(pool.getParser("rust")).rejects.toThrow("simulated missing runtime");
+    expect(calls).toBe(1);
   });
 });

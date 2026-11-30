@@ -69,6 +69,13 @@ graph TD
 
 - **WASM-only tree-sitter** (`web-tree-sitter`) — avoids Bun crash issues with
   native NAPI bindings (#17503, #30286, #23770).
+- **Layout-independent runtime wasm** - the core `tree-sitter.wasm` is located
+  via module resolution (`resolveTreeSitterWasm()`: the package `exports`
+  subpath `web-tree-sitter/tree-sitter.wasm`, then the file next to the package
+  entry), never via a path relative to `packages/codebase`. The Nix build uses
+  the hoisted linker, so workspace dependencies exist only in `$out/node_modules`.
+  Runtime init is attempted once per `ParserPool`; a failure is sticky and
+  typed (`TreeSitterRuntimeError`).
 - **Incremental re-indexing** — only files whose SHA-256 hash changed are
   re-embedded; unchanged files are skipped in < 1 ms.
 - **Fallback chunker** — files with no installed grammar use a heading-aware

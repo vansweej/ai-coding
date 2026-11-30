@@ -29,7 +29,9 @@ ai-coding/
     skills/                - Skill retrieval system (@ai-coding/skills)
                              resolveSkill, mergeSkills, FileBackend, VectorBackend, LanceStore, chunkSkill
     codebase/              - Codebase RAG indexer (@ai-coding/codebase)
-                             CodebaseBackend, indexCodebase, CodebaseStore, ParserPool, chunkFile
+                             CodebaseBackend, indexCodebase, CodebaseStore, ParserPool, chunkFile,
+                             resolveTreeSitterWasm, TreeSitterRuntimeError (core runtime wasm
+                             resolved via module resolution; layout-independent)
   ai-system/
     config/
       model-profiles.ts    - ModelRole, ModelProfile, copilot-default, hybrid, anthropic-sonnet, bedrock-sonnet, and opencode-free profiles

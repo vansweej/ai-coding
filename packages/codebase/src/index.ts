@@ -21,7 +21,14 @@ export { IGNORE_FILE, KEEP_FILE, loadMatcher, readPatterns } from "./discovery/p
 export { fallbackChunk } from "./chunking/fallback-chunker";
 export { chunkFile } from "./chunking/code-chunker";
 export { extractChunks } from "./chunking/node-extractors";
-export { ParserPool, DEFAULT_GRAMMARS_DIR } from "./chunking/parser-pool";
+export {
+  ParserPool,
+  DEFAULT_GRAMMARS_DIR,
+  TREE_SITTER_WASM_SPECIFIER,
+  TreeSitterRuntimeError,
+  resolveTreeSitterWasm,
+} from "./chunking/parser-pool";
+export type { SpecifierResolver } from "./chunking/parser-pool";
 
 // Indexer
 export type { IndexCodebaseOptions, IndexCodebaseResult } from "./indexer/index-codebase";
