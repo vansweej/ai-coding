@@ -57,8 +57,15 @@
           };
 
           # bun2nix's default isolated linker causes lancedb's prebuild resolver
-          # to fail to find its .node addon under an isolated node_modules tree.
-          # hoisted linker matches bun's own default since 1.3.2 and avoids this.
+          # to fail to find its .node addon under an isolated node_modules tree,
+          # so the build forces the hoisted linker. Consequence: workspace
+          # dependencies exist ONLY in $out/node_modules (there is no
+          # $out/packages/<pkg>/node_modules). Source code must locate package
+          # files through module resolution, never via paths relative to a
+          # workspace package (see resolveTreeSitterWasm in
+          # packages/codebase/src/chunking/parser-pool.ts). A plain dev
+          # `bun install` may use the isolated linker, so dev and Nix layouts
+          # differ; installCheckPhase below exercises the Nix layout.
           #
           # Backend: OBSERVED — on a non-sandboxed Linux host (Ubuntu 24.04 VM,
           # sandbox = false, fs.protected_hardlinks = 1) bun's default hardlink
@@ -102,6 +109,19 @@
           # standard system library paths and must not be relinked against Nix store
           # paths (same reason as the previous dontFixup = true).
           dontFixup = true;
+
+          # Smoke-test the INSTALLED layout: the core tree-sitter runtime wasm
+          # must resolve and initialise from $out (hoisted node_modules). This
+          # fails the build instead of shipping an indexer that silently
+          # degrades every file to fallback chunks.
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            export HOME="$TMPDIR"
+            export BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+            (cd $out && bun packages/codebase/scripts/check-tree-sitter-runtime.ts)
+            runHook postInstallCheck
+          '';
         };
       });
 

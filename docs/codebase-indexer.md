@@ -879,6 +879,9 @@ resolved or initialised. Indexing aborts (exit 1) before any row or meta write.
 ls "$AI_CODING_MONOREPO/node_modules/web-tree-sitter/tree-sitter.wasm"
 ```
 
+Or run the smoke check, which the Nix build also runs in `installCheckPhase`:
+`(cd "$AI_CODING_MONOREPO" && bun packages/codebase/scripts/check-tree-sitter-runtime.ts ~/.local/share/ai-coding/grammars)`.
+
 Files indexed while an older build silently degraded keep their fallback
 chunks, because their hashes were recorded. Re-chunk them with
 `index-codebase <repo> --force --ttl 3650` (repo path first; do not interrupt
